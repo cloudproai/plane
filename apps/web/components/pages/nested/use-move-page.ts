@@ -17,9 +17,12 @@ import { expandPageInTree } from "./expansion-store";
 
 const projectPageService = new ProjectPageService();
 
-/** Who may move a page: the same people who may edit it, while it is not locked or archived. */
+/**
+ * Who may move a page: its owner or a project admin (the server's rule, as for archive), who can
+ * also edit it, while it is not locked or archived.
+ */
 export const canMovePage = (page: TPageInstance): boolean =>
-  !!page.canCurrentUserEditPage && !page.is_locked && !page.archived_at;
+  !!page.canCurrentUserEditPage && !!page.canCurrentUserArchivePage && !page.is_locked && !page.archived_at;
 
 /**
  * Moves a page under another page, or to the top level when `parentId` is null.

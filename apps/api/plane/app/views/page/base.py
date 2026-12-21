@@ -184,6 +184,21 @@ class PageViewSet(BaseViewSet):
             if page.is_locked:
                 return Response({"error": "Page is locked"}, status=status.HTTP_400_BAD_REQUEST)
 
+            # Re-parenting decides which pages an archive cascades to, so it follows the
+            # archive rule: only the page owner or a project admin may change the parent.
+            if (
+                "parent" in request.data
+                and str(request.data.get("parent") or "") != str(page.parent_id or "")
+                and request.user.id != page.owned_by_id
+                and ProjectMember.objects.filter(
+                    project_id=project_id, member=request.user, is_active=True, role__lte=15
+                ).exists()
+            ):
+                return Response(
+                    {"error": "Only the owner or admin can change the parent of the page"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
             if "parent" in request.data:
                 parent_error = validate_page_parent(
                     request.data.get("parent"), slug, project_id, request.user, page_id=page_id
@@ -248,6 +263,18 @@ class PageViewSet(BaseViewSet):
             projects__id=project_id,
             project_pages__deleted_at__isnull=True,
         )
+
+        # only the owner or an admin can lock the page, as for archive
+        if (
+            ProjectMember.objects.filter(
+                project_id=project_id, member=request.user, is_active=True, role__lte=15
+            ).exists()
+            and request.user.id != page.owned_by_id
+        ):
+            return Response(
+                {"error": "Only the owner or admin can lock the page"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         page.is_locked = True
         page.save()
