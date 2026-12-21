@@ -12,6 +12,9 @@ import { Icon } from "@makeplane/propel/components/icon";
 import { Tooltip } from "@makeplane/propel/components/tooltip";
 import { FavoriteStar } from "@plane/blocks/common";
 import { renderFormattedDate, getFileURL } from "@plane/utils";
+// components
+import { useAddSubPageOption } from "@/components/pages/nested/use-add-sub-page";
+import { useMovePageOption } from "@/components/pages/nested/use-move-page-option";
 // hooks
 import { useMember } from "@/hooks/store/use-member";
 import { usePageOperations } from "@/hooks/use-page-operations";
@@ -36,6 +39,9 @@ export const BlockItemAction = observer(function BlockItemAction(props: Props) {
   const { pageOperations } = usePageOperations({
     page,
   });
+  // nested pages
+  const addSubPageOption = useAddSubPageOption({ page, storeType });
+  const { option: movePageOption, modal: movePageModal } = useMovePageOption({ page, storeType });
   // derived values
   const { access, created_at, is_favorite, owned_by, canCurrentUserFavoritePage } = page;
   const ownerDetails = owned_by ? getUserDetails(owned_by) : undefined;
@@ -79,8 +85,12 @@ export const BlockItemAction = observer(function BlockItemAction(props: Props) {
       )}
 
       {/* quick actions dropdown */}
+      {movePageModal}
       <PageActions
+        extraOptions={[addSubPageOption, movePageOption]}
         optionsOrder={[
+          "add-sub-page",
+          "move-under",
           "open-in-new-tab",
           "copy-link",
           "make-a-copy",

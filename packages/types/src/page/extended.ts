@@ -4,4 +4,7 @@
  * See the LICENSE file for details.
  */
 
-export type TPageExtended = object;
+export type TPageExtended = {
+  /** Nested pages: id of the parent page, or null for a top-level page */
+  parent?: string | null;
+};

@@ -56,6 +56,7 @@ from plane.bgtasks.page_version_task import track_page_version
 from plane.bgtasks.recent_visited_task import recent_visited_task
 from plane.bgtasks.copy_s3_object import copy_s3_objects_of_description_and_assets
 from plane.app.permissions import ProjectPagePermission
+from .hierarchy import validate_page_parent
 
 
 def unarchive_archive_page_and_descendants(page_id, archived_at):
@@ -96,7 +97,7 @@ class PageViewSet(BaseViewSet):
                 projects__project_projectmember__is_active=True,
                 projects__archived_at__isnull=True,
             )
-            .filter(parent__isnull=True)
+            # Nested pages: sub-pages are listed and retrievable too; clients build the tree from `parent`
             .filter(Q(owned_by=self.request.user) | Q(access=0))
             .prefetch_related("projects")
             .select_related("workspace")
@@ -143,6 +144,10 @@ class PageViewSet(BaseViewSet):
         )
 
     def create(self, request, slug, project_id):
+        parent_error = validate_page_parent(request.data.get("parent"), slug, project_id, request.user)
+        if parent_error:
+            return Response({"error": parent_error}, status=status.HTTP_400_BAD_REQUEST)
+
         serializer = PageSerializer(
             data=request.data,
             context={
@@ -179,14 +184,12 @@ class PageViewSet(BaseViewSet):
             if page.is_locked:
                 return Response({"error": "Page is locked"}, status=status.HTTP_400_BAD_REQUEST)
 
-            parent = request.data.get("parent", None)
-            if parent:
-                _ = Page.objects.get(
-                    pk=parent,
-                    workspace__slug=slug,
-                    projects__id=project_id,
-                    project_pages__deleted_at__isnull=True,
+            if "parent" in request.data:
+                parent_error = validate_page_parent(
+                    request.data.get("parent"), slug, project_id, request.user, page_id=page_id
                 )
+                if parent_error:
+                    return Response({"error": parent_error}, status=status.HTTP_400_BAD_REQUEST)
 
             # Only update access if the page owner is the requesting  user
             if page.access != request.data.get("access", page.access) and page.owned_by_id != request.user.id:
@@ -421,7 +424,7 @@ class PageViewSet(BaseViewSet):
                 projects__project_projectmember__is_active=True,
                 projects__archived_at__isnull=True,
             )
-            .filter(parent__isnull=True)
+            # Nested pages: counts include sub-pages, matching the list
             .filter(Q(owned_by=request.user) | Q(access=0))
             .annotate(
                 project=Exists(

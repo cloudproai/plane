@@ -16,6 +16,8 @@ import { usePageFilters } from "@/hooks/use-page-filters";
 import { useQueryParams } from "@/hooks/use-query-params";
 // plane web imports
 import type { TPageNavigationPaneTab } from "@/components/pages/navigation-pane/tab-panels";
+import { useAddSubPageOption } from "@/components/pages/nested/use-add-sub-page";
+import { useMovePageOption } from "@/components/pages/nested/use-move-page-option";
 import type { EPageStoreType } from "@/hooks/store";
 // store
 import type { TPageInstance } from "@/store/pages/base-page";
@@ -45,6 +47,9 @@ export const PageOptionsDropdown = observer(function PageOptionsDropdown(props: 
   const { isFullWidth, handleFullWidth, isStickyToolbarEnabled, handleStickyToolbar } = usePageFilters();
   // query params
   const { updateQueryParams } = useQueryParams();
+  // nested pages
+  const addSubPageOption = useAddSubPageOption({ page, storeType });
+  const { option: movePageOption, modal: movePageModal } = useMovePageOption({ page, storeType });
   // menu items list
   const EXTRA_MENU_OPTIONS = useMemo(
     function EXTRA_MENU_OPTIONS(): React.ComponentProps<typeof PageActions>["extraOptions"] {
@@ -108,9 +113,13 @@ export const PageOptionsDropdown = observer(function PageOptionsDropdown(props: 
           icon: ExportOutline,
           shouldRender: true,
         },
+        addSubPageOption,
+        movePageOption,
       ];
     },
     [
+      addSubPageOption,
+      movePageOption,
       handleFullWidth,
       isFullWidth,
       handleStickyToolbar,
@@ -131,9 +140,12 @@ export const PageOptionsDropdown = observer(function PageOptionsDropdown(props: 
         onClose={() => setIsExportModalOpen(false)}
         pageTitle={name ?? ""}
       />
+      {movePageModal}
       <PageActions
         extraOptions={EXTRA_MENU_OPTIONS}
         optionsOrder={[
+          "add-sub-page",
+          "move-under",
           "full-screen",
           "sticky-toolbar",
           "copy-markdown",

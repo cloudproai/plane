@@ -10,6 +10,8 @@ import { IS_FAVORITE_MENU_OPEN } from "@plane/constants";
 import { setToast } from "@plane/blocks/toast";
 import { EPageAccess } from "@plane/types";
 import { copyUrlToClipboard } from "@plane/utils";
+// components
+import { useSyncPageTree } from "@/components/pages/nested/use-sync-page-tree";
 // hooks
 import { useCollaborativePageActions } from "@/hooks/use-collaborative-page-actions";
 // store types
@@ -50,6 +52,8 @@ export const usePageOperations = (
   } = page;
   // collaborative actions
   const { executeCollaborativeAction } = useCollaborativePageActions(props);
+  // nested pages: archive/restore also change sub-pages on the server
+  const syncPageTree = useSyncPageTree();
   // local storage
   const { setValue: toggleFavoriteMenu, storedValue: isFavoriteMenuOpen } = useLocalStorage<boolean>(
     IS_FAVORITE_MENU_OPEN,
@@ -109,6 +113,7 @@ export const usePageOperations = (
         if (archived_at) {
           try {
             await executeCollaborativeAction({ type: "sendMessageToServer", message: "unarchive" });
+            await syncPageTree(page);
             setToast({
               type: "success",
               title: "Success!",
@@ -124,6 +129,7 @@ export const usePageOperations = (
         } else {
           try {
             await executeCollaborativeAction({ type: "sendMessageToServer", message: "archive" });
+            await syncPageTree(page);
             setToast({
               type: "success",
               title: "Success!",
@@ -216,7 +222,9 @@ export const usePageOperations = (
     is_favorite,
     is_locked,
     isFavoriteMenuOpen,
+    page,
     removePageFromFavorites,
+    syncPageTree,
     toggleFavoriteMenu,
   ]);
   return {

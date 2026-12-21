@@ -4,9 +4,17 @@
  * See the LICENSE file for details.
  */
 
+import type { TSlashCommandAdditionalOption } from "@/extensions/slash-commands/root";
+
 export type IEditorExtensionOptions = unknown;
 
-export type IEditorPropsExtended = unknown;
+// may be left out (undefined), as it could be when this type was `unknown`
+export type IEditorPropsExtended =
+  | {
+      /** extra slash commands added by the app (for example "/page" in the page editor) */
+      slashCommandAdditionalOptions?: TSlashCommandAdditionalOption[];
+    }
+  | undefined;
 
 export type ICollaborativeDocumentEditorPropsExtended = unknown;
 

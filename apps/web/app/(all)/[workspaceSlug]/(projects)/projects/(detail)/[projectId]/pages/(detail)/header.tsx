@@ -19,6 +19,7 @@ import { PageAccessIcon } from "@/components/common/page-access-icon";
 import { SwitcherIcon, SwitcherLabel } from "@/components/common/switcher-label";
 import { PageHeaderActions } from "@/components/pages/header/actions";
 import { PageSyncingBadge } from "@/components/pages/header/syncing-badge";
+import { getPageAncestors } from "@/components/pages/nested/helpers";
 import { CommonProjectBreadcrumbs } from "@/components/breadcrumbs/common";
 import { useProjectCrumbProps } from "@/components/breadcrumbs/use-project-crumb-props";
 // hooks
@@ -48,6 +49,8 @@ export const PageDetailsHeader = observer(function PageDetailsHeader() {
   });
   // derived values
   const projectPageIds = getCurrentProjectPageIds(projectId?.toString());
+  // nested pages: parent pages shown between "Pages" and the current page
+  const pageAncestors = getPageAncestors(page, getPageById);
 
   const switcherOptions = projectPageIds
     .map<BreadcrumbNavigationItem | undefined>((id) => {
@@ -87,6 +90,19 @@ export const PageDetailsHeader = observer(function PageDetailsHeader() {
                 />
               }
             />
+
+            {pageAncestors.map((ancestor) => (
+              <Breadcrumbs.Item
+                key={ancestor.id}
+                component={
+                  <BreadcrumbLink
+                    label={getPageName(ancestor.name)}
+                    href={`/${workspaceSlug}/projects/${projectId}/pages/${ancestor.id}`}
+                    icon={<SwitcherIcon logo_props={ancestor.logo_props} LabelIcon={PagesOutline} size={16} />}
+                  />
+                }
+              />
+            ))}
 
             <Breadcrumbs.Item
               component={

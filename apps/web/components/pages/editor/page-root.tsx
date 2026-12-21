@@ -21,6 +21,7 @@ import type { TPageInstance } from "@/store/pages/base-page";
 import { Banner } from "@makeplane/propel/components/banner";
 // local imports
 import { PageNavigationPaneRoot } from "../navigation-pane";
+import { SubPageCommandDialog } from "../nested/sub-page-command";
 import { PageVersionsOverlay } from "../version";
 import { PagesVersionEditor } from "../version/editor";
 import { PageEditorBody } from "./editor-body";
@@ -206,6 +207,8 @@ export const PageRoot = observer(function PageRoot(props: TPageRootProps) {
         }}
         extensions={navigationPaneExtensions}
       />
+      {/* nested pages: dialog opened by the "/page" slash command */}
+      <SubPageCommandDialog page={page} storeType={storeType} />
     </div>
   );
 });
