@@ -5,10 +5,12 @@
  */
 
 import { initPromise, i18nInstance } from "./instance";
-import { LANGUAGE_STORAGE_KEY } from "../constants/language";
+import { FALLBACK_LANGUAGE, LANGUAGE_STORAGE_KEY, SUPPORTED_LANGUAGES } from "../constants/language";
 import type { TLanguage } from "../types";
 
-export async function setLanguage(lng: TLanguage): Promise<void> {
+export async function setLanguage(language: TLanguage): Promise<void> {
+  // A profile can still have a language saved that is no longer supported.
+  const lng = SUPPORTED_LANGUAGES.some(({ value }) => value === language) ? language : FALLBACK_LANGUAGE;
   await initPromise;
   await i18nInstance.changeLanguage(lng);
   if (typeof window !== "undefined") {

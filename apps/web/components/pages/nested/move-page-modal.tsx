@@ -11,6 +11,7 @@ import { CornerLeftUpOutline, LockOutline, PagesOutline, SearchOutline } from "@
 // plane imports
 import { Logo } from "@plane/blocks/emoji-icon-picker";
 import { EPageAccess } from "@plane/constants";
+import { useTranslation } from "@plane/i18n";
 import { cn, getPageName } from "@plane/utils";
 // hooks
 import type { EPageStoreType } from "@/hooks/store";
@@ -69,6 +70,8 @@ type Props = {
 /** Picker to move a page under another page of the project, or to the top level. */
 export const MovePageModal = observer(function MovePageModal(props: Props) {
   const { page, storeType, isOpen, onClose } = props;
+  // plane hooks
+  const { t } = useTranslation();
   // store hooks
   const { getCurrentProjectPageIds, getPageById } = usePageStore(storeType);
   // hooks
@@ -93,27 +96,27 @@ export const MovePageModal = observer(function MovePageModal(props: Props) {
         if (!open) onClose();
       }}
     >
-      <DialogContent size="md" aria-label="Move page">
+      <DialogContent size="md" aria-label={t("nested_pages.move.dialog.label")}>
         <Command
           className="flex flex-col"
           filter={(value, search) => (value.toLowerCase().includes(search.toLowerCase()) ? 1 : 0)}
         >
           <div className="border-b border-subtle px-4 pt-4 pb-3">
-            <h3 className="text-body-sm-medium text-primary">Move &quot;{getPageName(page.name)}&quot;</h3>
-            <p className="mt-0.5 text-body-xs-regular text-tertiary">
-              Choose the page it should go under. Its sub-pages move with it.
-            </p>
+            <h3 className="text-body-sm-medium text-primary">
+              {t("nested_pages.move.dialog.title", { name: getPageName(page.name) })}
+            </h3>
+            <p className="mt-0.5 text-body-xs-regular text-tertiary">{t("nested_pages.move.dialog.description")}</p>
             <div className="mt-3 flex items-center gap-2 rounded-md border border-subtle px-2 py-1.5">
               <SearchOutline className="size-3.5 shrink-0 text-placeholder" />
               <Command.Input
-                placeholder="Search pages"
+                placeholder={t("nested_pages.move.dialog.search_placeholder")}
                 className="flex-1 bg-transparent text-body-xs-regular text-primary placeholder-(--text-color-placeholder) outline-none"
               />
             </div>
           </div>
           <Command.List className="vertical-scrollbar scrollbar-sm max-h-80 overflow-y-auto p-2">
             <Command.Empty className="px-2 py-6 text-center text-body-xs-regular text-tertiary">
-              No pages found
+              {t("nested_pages.move.dialog.no_results")}
             </Command.Empty>
             <Command.Item
               value={`${TOP_LEVEL_VALUE} top level no parent`}
@@ -122,9 +125,11 @@ export const MovePageModal = observer(function MovePageModal(props: Props) {
             >
               <span className="flex min-w-0 flex-1 items-center gap-2 text-secondary">
                 <CornerLeftUpOutline className="size-3.5 shrink-0 text-tertiary" />
-                <span className="truncate">Top level (no parent page)</span>
+                <span className="truncate">{t("nested_pages.move.dialog.top_level")}</span>
               </span>
-              {currentParentId === null && <span className="text-caption-sm-regular text-tertiary">Current</span>}
+              {currentParentId === null && (
+                <span className="text-caption-sm-regular text-tertiary">{t("nested_pages.move.dialog.current")}</span>
+              )}
             </Command.Item>
             {targets.map(({ page: target, depth }) => {
               const isCurrentParent = target.id === currentParentId;
@@ -150,10 +155,17 @@ export const MovePageModal = observer(function MovePageModal(props: Props) {
                       {getPageName(target.name)}
                     </span>
                     {target.access === EPageAccess.PRIVATE && (
-                      <LockOutline className="size-3 shrink-0 text-tertiary" aria-label="Private page" />
+                      <LockOutline
+                        className="size-3 shrink-0 text-tertiary"
+                        aria-label={t("nested_pages.move.dialog.private_page")}
+                      />
                     )}
                   </span>
-                  {isCurrentParent && <span className="text-caption-sm-regular text-tertiary">Current</span>}
+                  {isCurrentParent && (
+                    <span className="text-caption-sm-regular text-tertiary">
+                      {t("nested_pages.move.dialog.current")}
+                    </span>
+                  )}
                 </Command.Item>
               );
             })}

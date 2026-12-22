@@ -1,0 +1,160 @@
+/**
+ * Copyright (c) 2023-present Plane Software, Inc. and contributors
+ * SPDX-License-Identifier: AGPL-3.0-only
+ * See the LICENSE file for details.
+ */
+
+import { useState } from "react";
+import { observer } from "mobx-react";
+// plane imports
+import { Button } from "@makeplane/propel/components/button";
+import { TextAreaField } from "@makeplane/propel/components/text-area-field";
+import { setToast } from "@plane/blocks/toast";
+import { useTranslation } from "@plane/i18n";
+// services
+import type { TReviewDecision, TReviewQueueItem } from "@/services/content-review.service";
+import { ContentReviewService } from "@/services/content-review.service";
+
+const contentReviewService = new ContentReviewService();
+
+const SCORES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+// the API enforces the same limit
+const MIN_APPROVAL_SCORE = 5;
+
+export type TReviewFormValue = {
+  score: number | undefined;
+  feedback: string;
+};
+
+export const EMPTY_REVIEW_FORM: TReviewFormValue = { score: undefined, feedback: "" };
+
+type Props = {
+  item: TReviewQueueItem;
+  onChange: (value: TReviewFormValue) => void;
+  /** Called when the work item has left the queue: reviewed here, or by someone else in the meantime. */
+  onDone: () => void;
+  projectId: string;
+  value: TReviewFormValue;
+  workspaceSlug: string;
+};
+
+export const ReviewForm = observer(function ReviewForm(props: Props) {
+  const { item, onChange, onDone, projectId, value, workspaceSlug } = props;
+  // states
+  const [submitting, setSubmitting] = useState<TReviewDecision | undefined>(undefined);
+  const [errors, setErrors] = useState<{ score?: string; feedback?: string }>({});
+  // hooks
+  const { t } = useTranslation();
+
+  const scoreHint = t("content_review.score_hint", { min: MIN_APPROVAL_SCORE });
+
+  const handleChange = (change: Partial<TReviewFormValue>) => {
+    setErrors({});
+    onChange({ ...value, ...change });
+  };
+
+  const handleSubmit = async (decision: TReviewDecision) => {
+    const { score } = value;
+    const feedback = value.feedback.trim();
+    if (score === undefined) return setErrors({ score: t("content_review.needs_score") });
+    if (decision === "approved" && score < MIN_APPROVAL_SCORE) return setErrors({ score: scoreHint });
+    if (decision === "changes_requested" && !feedback)
+      return setErrors({ feedback: t("content_review.needs_feedback") });
+
+    setSubmitting(decision);
+    try {
+      const review = await contentReviewService.submit(workspaceSlug, projectId, item.id, {
+        score,
+        decision,
+        feedback,
+      });
+      setToast({
+        type: "success",
+        title: t("common.success"),
+        message: t(`content_review.toast.${decision}`, { state: review.state_name }),
+      });
+      onDone();
+    } catch (error) {
+      const code = (error as { code?: string } | undefined)?.code;
+      const hasLeftQueue = code === "not_in_review" || code === "not_found";
+      setToast({
+        type: "error",
+        title: t("common.error.label"),
+        message: t(hasLeftQueue ? "content_review.toast.not_in_review" : "content_review.toast.error"),
+      });
+      if (hasLeftQueue) onDone();
+    } finally {
+      setSubmitting(undefined);
+    }
+  };
+
+  return (
+    <form className="space-y-3" onSubmit={(e) => e.preventDefault()}>
+      <fieldset disabled={!!submitting}>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <legend className="float-left text-body-xs-medium text-primary">{t("content_review.score")}</legend>
+          <div className="flex flex-wrap gap-1">
+            {SCORES.map((score) => (
+              <label
+                key={score}
+                className="relative grid size-8 cursor-pointer place-items-center rounded-md border border-subtle-1 text-body-xs-medium text-secondary tabular-nums hover:bg-layer-transparent-hover has-checked:border-transparent has-checked:bg-accent-primary has-checked:text-on-color has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent-strong"
+              >
+                <input
+                  type="radio"
+                  name={`content-review-score-${item.id}`}
+                  className="sr-only"
+                  value={score}
+                  checked={value.score === score}
+                  onChange={() => handleChange({ score })}
+                />
+                {score}
+              </label>
+            ))}
+          </div>
+          <p
+            role={errors.score ? "alert" : undefined}
+            className={
+              errors.score ? "text-caption-md-regular text-danger-primary" : "text-caption-md-regular text-tertiary"
+            }
+          >
+            {errors.score ?? scoreHint}
+          </p>
+        </div>
+      </fieldset>
+      <TextAreaField
+        size="lg"
+        autoResize
+        maxRows={6}
+        name="feedback"
+        value={value.feedback}
+        onChange={(e) => handleChange({ feedback: e.target.value })}
+        disabled={!!submitting}
+        maxLength={10000}
+        placeholder={t("content_review.feedback_placeholder")}
+        aria-label={t("content_review.feedback")}
+        error={errors.feedback}
+      />
+      {/* on the left, because toasts cover the bottom right corner and would block the next review */}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant="primary"
+          size="md"
+          stretch="auto"
+          label={t("content_review.approve")}
+          onClick={() => handleSubmit("approved")}
+          loading={submitting === "approved"}
+          disabled={submitting === "changes_requested"}
+        />
+        <Button
+          variant="secondary"
+          size="md"
+          stretch="auto"
+          label={t("content_review.request_changes")}
+          onClick={() => handleSubmit("changes_requested")}
+          loading={submitting === "changes_requested"}
+          disabled={submitting === "approved"}
+        />
+      </div>
+    </form>
+  );
+});

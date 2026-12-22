@@ -18,6 +18,7 @@ import { observer } from "mobx-react";
 import { createRoot } from "react-dom/client";
 import { CornerLeftUpOutline, PagesOutline } from "@makeplane/propel/icons";
 // plane imports
+import { useTranslation } from "@plane/i18n";
 import { cn, getPageName } from "@plane/utils";
 // hooks
 import type { EPageStoreType } from "@/hooks/store";
@@ -160,6 +161,8 @@ type TTopLevelDropZoneProps = {
  */
 export const TopLevelDropZone = observer(function TopLevelDropZone(props: TTopLevelDropZoneProps) {
   const { storeType } = props;
+  // plane hooks
+  const { t } = useTranslation();
   // refs
   const zoneRef = useRef<HTMLDivElement>(null);
   // states
@@ -208,7 +211,7 @@ export const TopLevelDropZone = observer(function TopLevelDropZone(props: TTopLe
         )}
       >
         <CornerLeftUpOutline className="size-3.5" />
-        Drop here to make it a top-level page
+        {t("nested_pages.tree.drop_at_top_level")}
       </div>
     </div>
   );

@@ -122,6 +122,53 @@
       "error_message": "Page could not be removed from the collection. Please try again."
     }
   },
+  "nested_pages": {
+    "tree": {
+      "expand": "Expand sub-pages",
+      "collapse": "Collapse sub-pages",
+      "sub_page_count": "{count, plural, one {# sub-page} other {# sub-pages}}",
+      "drop_under_page": "Move here, under \"{name}\"",
+      "drop_at_top_level": "Drop here to make it a top-level page"
+    },
+    "create": {
+      "menu_label": "Add sub-page",
+      "error_message": "Sub-page could not be created. Please try again.",
+      "no_permission_message": "You don't have permission to create pages here.",
+      "slash_command": {
+        "title": "Sub-page",
+        "description": "Create a page under this one and link to it."
+      },
+      "dialog": {
+        "title": "New sub-page",
+        "description": "It goes under \"{name}\", and a link to it is added where you typed /page.",
+        "name_max_length": "Max length of the name should be less than {length} characters",
+        "submit": "Create sub-page"
+      },
+      "success": {
+        "title": "Sub-page created",
+        "message": "\"{name}\" was added under this page."
+      }
+    },
+    "move": {
+      "menu_label": "Move under…",
+      "dialog": {
+        "label": "Move page",
+        "title": "Move \"{name}\"",
+        "description": "Choose the page it should go under. Its sub-pages move with it.",
+        "search_placeholder": "Search pages",
+        "no_results": "No pages found",
+        "top_level": "Top level (no parent page)",
+        "current": "Current",
+        "private_page": "Private page"
+      },
+      "success": {
+        "title": "Page moved",
+        "moved_under_page": "The page is now a sub-page.",
+        "moved_to_top_level": "The page is now a top-level page."
+      },
+      "error_message": "Page could not be moved. Please try again."
+    }
+  },
   "page_content_limit_banner": {
     "message": "Content limit reached and live sync is off. Create a new page or use nested pages to continue syncing."
   }

@@ -8,6 +8,7 @@ import { useMemo, useState } from "react";
 import { MovePageOutline } from "@makeplane/propel/icons";
 // plane imports
 import type { TContextMenuItem } from "@plane/blocks/context-menu";
+import { useTranslation } from "@plane/i18n";
 // components
 import type { TPageActions } from "@/components/pages/dropdowns/actions";
 // hooks
@@ -31,6 +32,8 @@ export const useMovePageOption = (
   props: Props
 ): { option: TContextMenuItem & { key: TPageActions }; modal: React.ReactNode } => {
   const { page, storeType } = props;
+  // plane hooks
+  const { t } = useTranslation();
   // states
   const [isModalOpen, setIsModalOpen] = useState(false);
   // derived values
@@ -40,11 +43,11 @@ export const useMovePageOption = (
     () => ({
       key: "move-under" as const,
       action: () => setIsModalOpen(true),
-      title: "Move under…",
+      title: t("nested_pages.move.menu_label"),
       icon: MovePageOutline,
       shouldRender: isMovable,
     }),
-    [isMovable]
+    [isMovable, t]
   );
 
   const modal = (
