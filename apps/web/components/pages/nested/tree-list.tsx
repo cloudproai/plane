@@ -9,6 +9,7 @@ import { observer } from "mobx-react";
 import { Logo } from "@plane/blocks/emoji-icon-picker";
 import { ChevronRightOutline, PagesOutline } from "@makeplane/propel/icons";
 // plane imports
+import { useTranslation } from "@plane/i18n";
 import { cn, getPageName } from "@plane/utils";
 // components
 import { ListItem, ListLayout } from "@/components/core/list";
@@ -113,6 +114,8 @@ type TPageTreeBlockProps = {
 
 const PageTreeBlock = observer(function PageTreeBlock(props: TPageTreeBlockProps) {
   const { pageId, depth, subPageCount, isExpanded, storeType, isDragAndDropEnabled } = props;
+  // plane hooks
+  const { t } = useTranslation();
   // refs
   const parentRef = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
@@ -146,7 +149,7 @@ const PageTreeBlock = observer(function PageTreeBlock(props: TPageTreeBlockProps
     <div
       ref={rowRef}
       className={cn("relative", { "opacity-50": isDragging })}
-      title={isDropTarget ? `Move here, under "${getPageName(name)}"` : undefined}
+      title={isDropTarget ? t("nested_pages.tree.drop_under_page", { name: getPageName(name) }) : undefined}
     >
       {isDropTarget && (
         <div className="pointer-events-none absolute inset-0 z-10 rounded-sm border border-accent-strong bg-accent-subtle/40" />
@@ -159,7 +162,7 @@ const PageTreeBlock = observer(function PageTreeBlock(props: TPageTreeBlockProps
                 // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the row is a link, and a <button> may not be nested inside a link
                 role="button"
                 tabIndex={0}
-                aria-label={isExpanded ? "Collapse sub-pages" : "Expand sub-pages"}
+                aria-label={isExpanded ? t("nested_pages.tree.collapse") : t("nested_pages.tree.expand")}
                 aria-expanded={isExpanded}
                 className="grid size-5 shrink-0 cursor-pointer place-items-center rounded-sm text-tertiary hover:bg-layer-transparent-hover"
                 onClick={handleToggle}
@@ -185,7 +188,7 @@ const PageTreeBlock = observer(function PageTreeBlock(props: TPageTreeBlockProps
           hasSubPages && !isExpanded ? (
             <span
               className="text-body-xs-regular text-tertiary"
-              title={`${subPageCount} ${subPageCount === 1 ? "sub-page" : "sub-pages"}`}
+              title={t("nested_pages.tree.sub_page_count", { count: subPageCount })}
             >
               {subPageCount}
             </span>

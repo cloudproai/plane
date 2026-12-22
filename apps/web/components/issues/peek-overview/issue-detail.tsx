@@ -12,6 +12,7 @@ import type { EditorRefApi } from "@plane/editor";
 import { EFileAssetType } from "@plane/types";
 import type { TNameDescriptionLoader } from "@plane/types";
 // components
+import { SendForReviewButton } from "@/components/content-review/send-for-review-button";
 import { DescriptionVersionsRoot } from "@/components/core/description-versions";
 import { DescriptionInput } from "@/components/editor/rich-text/description-input";
 // hooks
@@ -117,6 +118,13 @@ export const PeekOverviewIssueDetails = observer(function PeekOverviewIssueDetai
       />
 
       <IssueDetailMetaRow
+        workspaceSlug={workspaceSlug}
+        projectId={issue.project_id}
+        issueId={issueId}
+        issueOperations={issueOperations}
+        disabled={disabled || isArchived}
+      />
+      <SendForReviewButton
         workspaceSlug={workspaceSlug}
         projectId={issue.project_id}
         issueId={issueId}

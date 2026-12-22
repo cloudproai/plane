@@ -1,0 +1,78 @@
+{
+  "content_review": {
+    "title": "Review",
+    "queue": "Queue",
+    "queue_empty_title": "Nothing to review",
+    "queue_empty_description": "Work items appear here when they move to {state}.",
+    "not_set_up_title": "Reviews are not set up in this project",
+    "not_set_up_description": "Choose a state for each review step to start.",
+    "load_error": "The reviews could not be loaded.",
+    "round": "Round {number}",
+    "sent": "Sent for review {time}",
+    "open_work_item": "Open work item",
+    "open_page": "Open page",
+    "no_writer": "No writer assigned",
+    "draft": {
+      "none": "No draft is linked to this work item.",
+      "private": "This draft is private. Ask the writer to make the page public.",
+      "unavailable": "This draft was deleted, archived or moved.",
+      "load_error": "The draft could not be loaded.",
+      "untitled": "Untitled draft",
+      "empty": "This draft is empty."
+    },
+    "other_links": "Other links",
+    "earlier_reviews": "Earlier reviews",
+    "score": "Score",
+    "score_hint": "Approval needs a score of {min} or more.",
+    "feedback": "Feedback",
+    "feedback_placeholder": "What works well, and what should change?",
+    "approve": "Approve",
+    "request_changes": "Request changes",
+    "needs_score": "Choose a score first.",
+    "needs_feedback": "Write feedback before you request changes.",
+    "toast": {
+      "approved": "Approved and moved to {state}.",
+      "changes_requested": "Moved to {state}.",
+      "not_in_review": "This work item is no longer in review. The queue was refreshed.",
+      "error": "The review could not be saved. Please try again."
+    },
+    "history": {
+      "title": "History",
+      "empty": "No reviews yet",
+      "reviews": "Reviews",
+      "average_score": "Average score",
+      "reviews_to_approval": "Reviews until approval",
+      "writers": "Writers",
+      "reviewers": "Reviewers",
+      "writer": "Writer",
+      "reviewer": "Reviewer",
+      "approved": "Approved",
+      "changes_requested": "Changes requested",
+      "all": "All reviews"
+    },
+    "send": {
+      "button": "Send for review",
+      "success": "Sent for review.",
+      "no_draft": "Link a draft to this work item first.",
+      "draft_private": "The linked draft is private. Make the page public so that reviewers can read it.",
+      "error": "The work item could not be sent for review."
+    },
+    "settings": {
+      "title": "Settings",
+      "description": "Choose which state each review step uses in this project. Past reviews stay as they are.",
+      "in_review": "Waiting for review",
+      "in_review_hint": "Work items sent for review move here, and the queue shows them.",
+      "ready_to_publish": "After approval",
+      "ready_to_publish_hint": "Approved work items move here.",
+      "changes_requested": "After changes are requested",
+      "changes_requested_hint": "Work items go back here so that the writer can fix the draft.",
+      "needs_state": "Choose a state.",
+      "different_states": "Choose a different state for each step.",
+      "success": "The review settings were saved.",
+      "error": "The review settings could not be saved. Please try again.",
+      "link_title": "Content reviews",
+      "link_description": "Choose which states work items use when their drafts are reviewed.",
+      "choose": "Choose states"
+    }
+  }
+}

@@ -8,6 +8,7 @@ import { useCallback } from "react";
 import { useParams } from "next/navigation";
 // plane imports
 import { setToast } from "@plane/blocks/toast";
+import { useTranslation } from "@plane/i18n";
 // services
 import { ProjectPageService } from "@/services/page/project-page.service";
 // store
@@ -30,6 +31,7 @@ export const canMovePage = (page: TPageInstance): boolean =>
  * put back if the server refuses the move.
  */
 export const useMovePage = () => {
+  const { t } = useTranslation();
   const { workspaceSlug, projectId } = useParams();
 
   return useCallback(
@@ -43,18 +45,20 @@ export const useMovePage = () => {
         if (parentId) expandPageInTree(parentId);
         setToast({
           type: "success",
-          title: "Page moved",
-          message: parentId ? "The page is now a sub-page." : "The page is now a top-level page.",
+          title: t("nested_pages.move.success.title"),
+          message: parentId
+            ? t("nested_pages.move.success.moved_under_page")
+            : t("nested_pages.move.success.moved_to_top_level"),
         });
       } catch (error) {
         page.mutateProperties({ parent: previousParentId }, false);
         setToast({
           type: "error",
-          title: "Error!",
-          message: (error as { error?: string } | undefined)?.error || "Page could not be moved. Please try again.",
+          title: t("toast.error"),
+          message: (error as { error?: string } | undefined)?.error || t("nested_pages.move.error_message"),
         });
       }
     },
-    [workspaceSlug, projectId]
+    [workspaceSlug, projectId, t]
   );
 };

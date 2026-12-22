@@ -112,6 +112,7 @@ INSTALLED_APPS = [
     "plane.license",
     "plane.api",
     "plane.authentication",
+    "plane.content_review",
     # Third-party things
     "rest_framework",
     "corsheaders",

@@ -10,6 +10,7 @@
 
 import type { LocaleData } from "./lib/locale-io.js";
 import { LOCALES_DIR, listLocales, loadLocale } from "./lib/locale-io.js";
+import { SUPPORTED_LANGUAGES } from "../src/constants/language.js";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -127,8 +128,9 @@ function compareToEnglish(enKeys: Set<string>, other: LocaleData): LocaleCompari
 function main() {
   const ciMode = process.argv.includes("--ci");
 
-  // Discover all locale directories
-  const localeDirs = listLocales();
+  // Locale directories of the languages the app supports; the others are not used
+  const supported = new Set<string>(SUPPORTED_LANGUAGES.map(({ value }) => value));
+  const localeDirs = listLocales().filter((locale) => supported.has(locale));
 
   if (!localeDirs.includes("en")) {
     console.error("ERROR: English locale (en) not found in", LOCALES_DIR);

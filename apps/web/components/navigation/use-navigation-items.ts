@@ -8,6 +8,7 @@ import { useMemo, useCallback } from "react";
 // plane imports
 import { EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
 import {
+  CheckDoneOutline,
   CyclesOutline,
   IntakeOutline,
   ModuleOutline,
@@ -16,6 +17,7 @@ import {
   WorkItemsOutline,
 } from "@makeplane/propel/icons";
 import type { EUserProjectRoles, IPartialProject } from "@plane/types";
+import { useHasReviewPage } from "@/components/content-review/use-review-settings";
 import type { TNavigationItem } from "@/components/navigation/tab-navigation-root";
 
 type UseNavigationItemsProps = {
@@ -36,6 +38,8 @@ export const useNavigationItems = ({
   project,
   allowPermissions,
 }: UseNavigationItemsProps): TNavigationItem[] => {
+  const hasReviews = useHasReviewPage(workspaceSlug, projectId);
+
   // Base navigation items
   const baseNavigation = useCallback(
     // oxlint-disable-next-line no-shadow
@@ -91,6 +95,16 @@ export const useNavigationItems = ({
         sortOrder: 5,
       },
       {
+        i18n_key: "content_review.title",
+        key: "review",
+        name: "Review",
+        href: `/${workspaceSlug}/projects/${projectId}/review`,
+        icon: CheckDoneOutline,
+        access: [EUserPermissions.ADMIN],
+        shouldRender: hasReviews,
+        sortOrder: 5.5,
+      },
+      {
         i18n_key: "sidebar.intake",
         key: "intake",
         name: "Intake",
@@ -101,7 +115,7 @@ export const useNavigationItems = ({
         sortOrder: 6,
       },
     ],
-    [project]
+    [project, hasReviews]
   );
 
   // Combine, filter, and sort navigation items

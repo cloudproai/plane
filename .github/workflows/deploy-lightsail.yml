@@ -1,0 +1,119 @@
+# Every push to main builds Plane's images, pushes them to ECR and runs them on the Lightsail server.
+#
+# No keys are stored in GitHub: GitHub signs in to AWS with a temporary role (OIDC), and AWS hands out
+# short-lived SSH keys for the Lightsail instance.
+#
+# One-time setup:
+# 1. AWS > IAM > Identity providers: add OpenID Connect provider https://token.actions.githubusercontent.com with
+#    audience sts.amazonaws.com.
+# 2. AWS > IAM > Roles: create a role that provider can assume (sts:AssumeRoleWithWebIdentity) when "aud" is
+#    sts.amazonaws.com and "sub" is repo:cloudproai@156633385/plane@1505201452:ref:refs/heads/main, so that only the
+#    main branch can deploy. GitHub adds those IDs for repositories created after July 15, 2026. Allow it:
+#      ecr:GetAuthorizationToken on *
+#      ecr:BatchCheckLayerAvailability, InitiateLayerUpload, UploadLayerPart, CompleteLayerUpload, PutImage,
+#        BatchGetImage and GetDownloadUrlForLayer on the cloudpro/plane-* repositories
+#      lightsail:GetInstanceAccessDetails on the instance
+# 3. AWS > ECR, in AWS_REGION: create a private repository cloudpro/<image> for each image in the list below.
+# 4. GitHub > Settings > Secrets and variables > Actions > Variables:
+#      AWS_ROLE_ARN        the role from step 2
+#      LIGHTSAIL_INSTANCE  the instance's name in Lightsail
+#      SITE_URL            the address people open, e.g. https://plane.example.com
+name: Deploy to Lightsail
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One deploy at a time: a newer push waits instead of stopping one halfway through a migration.
+concurrency:
+  group: deploy-lightsail
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write # sign in to AWS
+
+env:
+  AWS_REGION: us-west-2
+  ECR_NAMESPACE: cloudpro # with the registry, this is DOCKERHUB_USER in the server's plane.env
+
+jobs:
+  build:
+    name: Build ${{ matrix.image }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        include:
+          - { image: plane-frontend, context: ., dockerfile: apps/web/Dockerfile.web }
+          - { image: plane-admin, context: ., dockerfile: apps/admin/Dockerfile.admin }
+          - { image: plane-space, context: ., dockerfile: apps/space/Dockerfile.space }
+          - { image: plane-live, context: ., dockerfile: apps/live/Dockerfile.live }
+          - { image: plane-backend, context: apps/api, dockerfile: apps/api/Dockerfile.api }
+          - { image: plane-proxy, context: apps/proxy, dockerfile: apps/proxy/Dockerfile.ce }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Sign in to ECR
+        id: ecr
+        run: |
+          registry="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.$AWS_REGION.amazonaws.com"
+          aws ecr get-login-password | docker login -u AWS --password-stdin "$registry"
+          echo "registry=$registry" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@d08e5c354a6adb9ed34480a06d141179aa583294 # v7.0.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          push: true
+          provenance: false
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_NAMESPACE }}/${{ matrix.image }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,scope=${{ matrix.image }},mode=max
+
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Run the new version on the server
+        env:
+          INSTANCE: ${{ vars.LIGHTSAIL_INSTANCE }}
+        run: |
+          images="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.$AWS_REGION.amazonaws.com/$ECR_NAMESPACE"
+
+          # Temporary SSH key, its certificate and the server's own host keys, all from AWS
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf "$ssh_dir"' EXIT
+          aws lightsail get-instance-access-details --instance-name "$INSTANCE" --protocol ssh \
+            --query accessDetails --output json > "$ssh_dir/access.json"
+          jq -r .privateKey "$ssh_dir/access.json" > "$ssh_dir/key"
+          jq -r .certKey "$ssh_dir/access.json" > "$ssh_dir/key-cert.pub"
+          jq -r '.ipAddress as $ip | .hostKeys[] | "\($ip) \(.algorithm) \(.publicKey)"' "$ssh_dir/access.json" > "$ssh_dir/known_hosts"
+          ip=$(jq -r .ipAddress "$ssh_dir/access.json")
+          user=$(jq -r .username "$ssh_dir/access.json")
+          echo "::add-mask::$ip"
+
+          # First line: the ECR password. The rest: the script.
+          { aws ecr get-login-password; cat deployments/lightsail/deploy.sh; } |
+            ssh -i "$ssh_dir/key" -o IdentitiesOnly=yes -o UserKnownHostsFile="$ssh_dir/known_hosts" \
+              -o StrictHostKeyChecking=yes -o ConnectTimeout=30 -o ServerAliveInterval=30 "$user@$ip" \
+              "set -e; IFS= read -r password; script=\$(mktemp); trap 'rm -f \"\$script\"' EXIT; cat > \"\$script\"
+               printf %s \"\$password\" | sudo -n bash \"\$script\" '$images' '$GITHUB_SHA'"
+      - name: Check the site
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: |
+          curl -fsS --retry 12 --retry-delay 5 --retry-all-errors -o /dev/null "${SITE_URL%/}/"
+          curl -fsS --retry 12 --retry-delay 5 --retry-all-errors -o /dev/null "${SITE_URL%/}/api/instances/"

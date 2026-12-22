@@ -1,0 +1,240 @@
+# Copyright (c) 2023-present Plane Software, Inc. and contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+# See the LICENSE file for details.
+
+# Python imports
+from collections import defaultdict
+
+# Django imports
+from django.db.models import Avg, Count, F, OuterRef, Q, Subquery, Window
+from django.db.models.functions import Coalesce, RowNumber
+
+# Third party imports
+from rest_framework import status
+from rest_framework.response import Response
+
+# Module imports
+from plane.app.permissions import ROLE, allow_permission
+from plane.app.views.base import BaseAPIView
+from plane.db.models import Issue, IssueActivity, IssueAssignee
+from plane.utils.host import base_host
+
+from .drafts import collect_drafts
+from .models import ContentReview, ReviewDecision
+from .serializers import ContentReviewSerializer, ContentReviewSettingsSerializer, ContentReviewSubmitSerializer
+from .services import (
+    ReviewError,
+    find_review_states,
+    get_review_states,
+    save_review_settings,
+    send_for_review,
+    submit_review,
+)
+
+
+class ContentReviewBaseEndpoint(BaseAPIView):
+    def handle_exception(self, exc):
+        if isinstance(exc, ReviewError):
+            return Response({"error": exc.message, "code": exc.code}, status=exc.status)
+        return super().handle_exception(exc)
+
+    def reviews(self, slug, project_id):
+        return ContentReview.objects.filter(
+            workspace__slug=slug, project_id=project_id, issue__deleted_at__isnull=True
+        ).annotate(
+            # 1 for a work item's first review, 2 for the review after its first round of changes, and so on
+            round=Window(RowNumber(), partition_by=[F("issue_id")], order_by=F("created_at").asc())
+        )
+
+
+class ContentReviewSettingsEndpoint(ContentReviewBaseEndpoint):
+    """Which state each review step uses. Everyone in the project may read it, only admins may change it."""
+
+    # Writers need it too: it decides where the "Send for review" button shows
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
+    def get(self, request, slug, project_id):
+        return self._settings(project_id)
+
+    @allow_permission([ROLE.ADMIN])
+    def put(self, request, slug, project_id):
+        serializer = ContentReviewSettingsSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        save_review_settings(
+            slug=slug, project_id=project_id, actor=request.user, state_ids=dict(serializer.validated_data)
+        )
+        return self._settings(project_id)
+
+    @staticmethod
+    def _settings(project_id):
+        states, is_saved = find_review_states(project_id)
+        return Response(
+            {**{step: state and state.id for step, state in states.items()}, "is_saved": is_saved},
+            status=status.HTTP_200_OK,
+        )
+
+
+class ContentReviewQueueEndpoint(ContentReviewBaseEndpoint):
+    """Work items waiting for a review, longest waiting first."""
+
+    @allow_permission([ROLE.ADMIN])
+    def get(self, request, slug, project_id):
+        states = get_review_states(project_id)
+        sent_at = (
+            IssueActivity.objects.filter(issue_id=OuterRef("pk"), field="state", new_identifier=states.in_review.id)
+            .order_by("-created_at")
+            .values("created_at")[:1]
+        )
+        issues = list(
+            Issue.issue_objects.filter(workspace__slug=slug, project_id=project_id, state_id=states.in_review.id)
+            .annotate(in_review_since=Coalesce(Subquery(sent_at), F("updated_at")))
+            .order_by("in_review_since", "sequence_id")
+            .values("id", "name", "sequence_id", "priority", "target_date", "in_review_since")
+        )
+        issue_ids = [issue["id"] for issue in issues]
+
+        links = collect_drafts(issue_ids, project_id, viewer_id=request.user.id)
+        writer_ids = defaultdict(list)
+        for assignee in IssueAssignee.objects.filter(issue_id__in=issue_ids).order_by("created_at"):
+            writer_ids[assignee.issue_id].append(assignee.assignee_id)
+        past_reviews = defaultdict(list)
+        for review in (
+            self.reviews(slug, project_id)
+            .filter(issue_id__in=issue_ids)
+            .select_related("issue")
+            .prefetch_related("writers", "pages")
+        ):
+            past_reviews[review.issue_id].append(ContentReviewSerializer(review).data)
+
+        return Response(
+            [
+                {
+                    **issue,
+                    **links[issue["id"]],
+                    "writer_ids": writer_ids[issue["id"]],
+                    "past_reviews": past_reviews[issue["id"]],
+                }
+                for issue in issues
+            ],
+            status=status.HTTP_200_OK,
+        )
+
+
+class ContentReviewHistoryEndpoint(ContentReviewBaseEndpoint):
+    """Every review of the project, newest first."""
+
+    @allow_permission([ROLE.ADMIN])
+    def get(self, request, slug, project_id):
+        return self.paginate(
+            request=request,
+            queryset=self.reviews(slug, project_id).select_related("issue").prefetch_related("writers", "pages"),
+            order_by="-created_at",
+            on_results=lambda reviews: ContentReviewSerializer(reviews, many=True).data,
+            default_per_page=50,
+            max_per_page=100,
+        )
+
+
+class ContentReviewSummaryEndpoint(ContentReviewBaseEndpoint):
+    """Average scores per writer, and how many reviews each reviewer has done."""
+
+    @allow_permission([ROLE.ADMIN])
+    def get(self, request, slug, project_id):
+        reviews = ContentReview.objects.filter(
+            workspace__slug=slug, project_id=project_id, issue__deleted_at__isnull=True
+        )
+        totals = {
+            "reviews": Count("id"),
+            "average_score": Avg("score"),
+            "approved": Count("id", filter=Q(decision=ReviewDecision.APPROVED)),
+            "changes_requested": Count("id", filter=Q(decision=ReviewDecision.CHANGES_REQUESTED)),
+        }
+        overall_rounds, writer_rounds = self._rounds_to_approval(reviews)
+
+        writers = [
+            {**row, "reviews_to_approval": self._average(writer_rounds[row["user_id"]])}
+            for row in reviews.filter(writers__isnull=False)
+            .order_by()
+            .values(user_id=F("writers"))
+            .annotate(**totals)
+            .order_by("-reviews", "user_id")
+        ]
+        reviewers = list(
+            reviews.filter(reviewer__isnull=False)
+            .order_by()
+            .values(user_id=F("reviewer"))
+            .annotate(**totals)
+            .order_by("-reviews", "user_id")
+        )
+        return Response(
+            {
+                **reviews.order_by().aggregate(**totals),
+                "reviews_to_approval": self._average(overall_rounds),
+                "writers": writers,
+                "reviewers": reviewers,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    @staticmethod
+    def _average(values):
+        return sum(values) / len(values) if values else None
+
+    @staticmethod
+    def _rounds_to_approval(reviews):
+        """How many reviews each work item took up to its first approval, overall and per writer."""
+        counts, approved_issues, first_approvals = defaultdict(int), set(), {}
+        for review_id, issue_id, decision in reviews.order_by("created_at").values_list("id", "issue_id", "decision"):
+            if issue_id in approved_issues:
+                continue
+            counts[issue_id] += 1
+            if decision == ReviewDecision.APPROVED:
+                approved_issues.add(issue_id)
+                first_approvals[review_id] = counts[issue_id]
+
+        per_writer = defaultdict(list)
+        for review_id, writer_id in ContentReview.writers.through.objects.filter(
+            contentreview_id__in=first_approvals
+        ).values_list("contentreview_id", "user_id"):
+            per_writer[writer_id].append(first_approvals[review_id])
+        return list(first_approvals.values()), per_writer
+
+
+class ContentReviewSubmitEndpoint(ContentReviewBaseEndpoint):
+    """Approve a draft or ask for changes."""
+
+    @allow_permission([ROLE.ADMIN])
+    def post(self, request, slug, project_id, pk):
+        serializer = ContentReviewSubmitSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        review = submit_review(
+            slug=slug,
+            project_id=project_id,
+            issue_id=pk,
+            reviewer=request.user,
+            origin=base_host(request=request, is_app=True),
+            **serializer.validated_data,
+        )
+        review.round = ContentReview.objects.filter(issue=review.issue, created_at__lte=review.created_at).count()
+        return Response(
+            {
+                **ContentReviewSerializer(review).data,
+                # Where it went, because the settings may have changed since the page was opened
+                "state_name": review.issue.state.name,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class SendForReviewEndpoint(ContentReviewBaseEndpoint):
+    """Let a writer hand a draft over. Allowed for whoever may change the work item's state."""
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER], creator=True, model=Issue)
+    def post(self, request, slug, project_id, pk):
+        issue = send_for_review(
+            slug=slug,
+            project_id=project_id,
+            issue_id=pk,
+            actor=request.user,
+            origin=base_host(request=request, is_app=True),
+        )
+        return Response({"id": issue.id, "state_id": issue.state_id}, status=status.HTTP_200_OK)

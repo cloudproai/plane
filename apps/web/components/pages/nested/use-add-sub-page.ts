@@ -10,6 +10,7 @@ import { AddOutline } from "@makeplane/propel/icons";
 // plane imports
 import type { TContextMenuItem } from "@plane/blocks/context-menu";
 import { setToast } from "@plane/blocks/toast";
+import { useTranslation } from "@plane/i18n";
 // components
 import type { TPageActions } from "@/components/pages/dropdowns/actions";
 // hooks
@@ -32,6 +33,8 @@ type Props = {
  */
 export const useAddSubPageOption = (props: Props): TContextMenuItem & { key: TPageActions } => {
   const { page, storeType } = props;
+  // plane hooks
+  const { t } = useTranslation();
   // router
   const router = useAppRouter();
   const { workspaceSlug, projectId } = useParams();
@@ -49,20 +52,20 @@ export const useAddSubPageOption = (props: Props): TContextMenuItem & { key: TPa
     } catch (error) {
       setToast({
         type: "error",
-        title: "Error!",
-        message: (error as { error?: string } | undefined)?.error || "Sub-page could not be created. Please try again.",
+        title: t("toast.error"),
+        message: (error as { error?: string } | undefined)?.error || t("nested_pages.create.error_message"),
       });
     }
-  }, [pageId, access, createPage, router, workspaceSlug, projectId]);
+  }, [pageId, access, createPage, router, workspaceSlug, projectId, t]);
 
   return useMemo(
     () => ({
       key: "add-sub-page",
       action: handleAddSubPage,
-      title: "Add sub-page",
+      title: t("nested_pages.create.menu_label"),
       icon: AddOutline,
       shouldRender: canCurrentUserCreatePage && !archived_at,
     }),
-    [handleAddSubPage, canCurrentUserCreatePage, archived_at]
+    [handleAddSubPage, canCurrentUserCreatePage, archived_at, t]
   );
 };
