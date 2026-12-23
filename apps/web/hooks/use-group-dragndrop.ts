@@ -8,6 +8,7 @@ import { useParams } from "next/navigation";
 import { setToast } from "@plane/blocks/toast";
 import type { SetToastProps } from "@plane/blocks/toast";
 import type { EIssuesStoreType, TIssue, TIssueGroupByOptions, TIssueOrderByOptions } from "@plane/types";
+import { useApprovalGuard } from "@/components/content-review/use-approval-guard";
 import type { GroupDropLocation } from "@/components/issues/issue-layouts/utils";
 import { handleGroupDragDrop } from "@/components/issues/issue-layouts/utils";
 import { ISSUE_FILTER_DEFAULT_DATA } from "@/store/issue/helpers/base-issues.store";
@@ -34,7 +35,8 @@ export const useGroupIssuesDragNDrop = (
   groupBy: TIssueGroupByOptions | undefined,
   subGroupBy?: TIssueGroupByOptions
 ) => {
-  const { workspaceSlug } = useParams();
+  const { workspaceSlug, projectId: routerProjectId } = useParams();
+  const isBlocked = useApprovalGuard(routerProjectId?.toString());
 
   const {
     issue: { getIssueById },
@@ -62,6 +64,8 @@ export const useGroupIssuesDragNDrop = (
       };
     }
   ) => {
+    if (isBlocked(data.state_id, getIssueById(issueId)?.state_id)) return;
+
     const errorToastProps: SetToastProps = {
       type: "error",
       title: "Error!",
@@ -95,7 +99,7 @@ export const useGroupIssuesDragNDrop = (
       delete data[moduleKey];
     }
 
-    updateIssue && updateIssue(projectId, issueId, data).catch(() => setToast(errorToastProps));
+    updateIssue?.(projectId, issueId, data).catch(() => setToast(errorToastProps));
   };
 
   const handleOnDrop = async (source: GroupDropLocation, destination: GroupDropLocation) => {

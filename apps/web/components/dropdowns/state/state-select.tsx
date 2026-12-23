@@ -14,6 +14,8 @@ import type { StateOption } from "@plane/blocks/property-select";
 import type { SelectPaginationParams, SelectTooltip, SelectTooltipOverride, SelectVariant } from "@plane/blocks/select";
 import { useTranslation } from "@plane/i18n";
 import type { IState, TPaginatedResponse } from "@plane/types";
+// components
+import { useApprovalGuard } from "@/components/content-review/use-approval-guard";
 // hooks
 import { useProjectState } from "@/hooks/store/use-project-state";
 
@@ -75,6 +77,8 @@ export const StateSelect = observer(function StateSelect(props: StateSelectWebPr
   const { getProjectStateIds, getStateById, fetchProjectStates } = useProjectState();
   // translation
   const { t } = useTranslation();
+  // approval guard
+  const isBlocked = useApprovalGuard(projectId);
   const resolvedTooltip = useMemo<SelectTooltipOverride | undefined>(() => {
     if (!tooltip) return undefined;
     const override = typeof tooltip === "object" ? tooltip : undefined;
@@ -103,6 +107,11 @@ export const StateSelect = observer(function StateSelect(props: StateSelectWebPr
     [workspaceSlug, projectId, getProjectStateIds, fetchProjectStates, getStateById]
   );
 
+  const handleChange = (stateId: string) => {
+    if (isBlocked(stateId, value)) return;
+    onChange(stateId);
+  };
+
   // Resolved in the observer render (not in a memo) so MobX re-renders when the state loads.
   const selectedState = value ? getStateById(value) : undefined;
   const selected = selectedState ? toOption(selectedState) : null;
@@ -111,7 +120,7 @@ export const StateSelect = observer(function StateSelect(props: StateSelectWebPr
     <StateSelectBlock
       getValues={getValues}
       value={selected}
-      onChange={onChange}
+      onChange={handleChange}
       variant={variant}
       disabled={disabled}
       placeholder={placeholder ?? t("state")}

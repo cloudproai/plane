@@ -138,7 +138,8 @@ export const ProjectNavigation = observer(function ProjectNavigation(props: TPro
         name: "Review",
         href: `/${workspaceSlug}/projects/${projectId}/review`,
         icon: CheckDoneOutline,
-        access: [EUserPermissions.ADMIN],
+        // members only see it when they are reviewers
+        access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
         shouldRender: hasReviews,
         sortOrder: 5.5,
       },

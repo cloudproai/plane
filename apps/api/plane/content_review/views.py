@@ -24,12 +24,13 @@ from .models import ContentReview, ReviewDecision
 from .serializers import ContentReviewSerializer, ContentReviewSettingsSerializer, ContentReviewSubmitSerializer
 from .services import (
     ReviewError,
-    find_review_states,
+    get_review_access,
     get_review_states,
     save_review_settings,
     send_for_review,
     submit_review,
 )
+from .states import read_review_settings
 
 
 class ContentReviewBaseEndpoint(BaseAPIView):
@@ -37,6 +38,11 @@ class ContentReviewBaseEndpoint(BaseAPIView):
         if isinstance(exc, ReviewError):
             return Response({"error": exc.message, "code": exc.code}, status=exc.status)
         return super().handle_exception(exc)
+
+    @staticmethod
+    def require_view_access(request, project_id):
+        if not get_review_access(request.user, project_id).can_view:
+            raise ReviewError("not_allowed", "Only reviewers and project admins can see the reviews", 403)
 
     def reviews(self, slug, project_id):
         return ContentReview.objects.filter(
@@ -48,27 +54,38 @@ class ContentReviewBaseEndpoint(BaseAPIView):
 
 
 class ContentReviewSettingsEndpoint(ContentReviewBaseEndpoint):
-    """Which state each review step uses. Everyone in the project may read it, only admins may change it."""
+    """
+    How reviews work in this project: who reviews, which states are used, and what needs an approval.
+    Everyone in the project may read it, only admins may change it.
+    """
 
     # Writers need it too: it decides where the "Send for review" button shows
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
     def get(self, request, slug, project_id):
-        return self._settings(project_id)
+        return self._settings(request, slug, project_id)
 
     @allow_permission([ROLE.ADMIN])
     def put(self, request, slug, project_id):
         serializer = ContentReviewSettingsSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        save_review_settings(
-            slug=slug, project_id=project_id, actor=request.user, state_ids=dict(serializer.validated_data)
-        )
-        return self._settings(project_id)
+        save_review_settings(slug=slug, project_id=project_id, actor=request.user, values=serializer.validated_data)
+        return self._settings(request, slug, project_id)
 
     @staticmethod
-    def _settings(project_id):
-        states, is_saved = find_review_states(project_id)
+    def _settings(request, slug, project_id):
+        settings = read_review_settings(project_id)
+        access = get_review_access(request.user, project_id)
         return Response(
-            {**{step: state and state.id for step, state in states.items()}, "is_saved": is_saved},
+            {
+                **{step: state and state.id for step, state in settings.steps.items()},
+                "is_saved": settings.is_saved,
+                "min_approval_score": settings.min_approval_score,
+                "approval_state_ids": [state.id for state in settings.approval_states],
+                "admins_can_skip_review": settings.admins_can_skip_review,
+                "reviewer_ids": access.reviewer_ids,
+                # Whether the person asking may score drafts
+                "can_review": access.can_review,
+            },
             status=status.HTTP_200_OK,
         )
 
@@ -76,8 +93,9 @@ class ContentReviewSettingsEndpoint(ContentReviewBaseEndpoint):
 class ContentReviewQueueEndpoint(ContentReviewBaseEndpoint):
     """Work items waiting for a review, longest waiting first."""
 
-    @allow_permission([ROLE.ADMIN])
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def get(self, request, slug, project_id):
+        self.require_view_access(request, project_id)
         states = get_review_states(project_id)
         sent_at = (
             IssueActivity.objects.filter(issue_id=OuterRef("pk"), field="state", new_identifier=states.in_review.id)
@@ -122,8 +140,9 @@ class ContentReviewQueueEndpoint(ContentReviewBaseEndpoint):
 class ContentReviewHistoryEndpoint(ContentReviewBaseEndpoint):
     """Every review of the project, newest first."""
 
-    @allow_permission([ROLE.ADMIN])
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def get(self, request, slug, project_id):
+        self.require_view_access(request, project_id)
         return self.paginate(
             request=request,
             queryset=self.reviews(slug, project_id).select_related("issue").prefetch_related("writers", "pages"),
@@ -137,8 +156,9 @@ class ContentReviewHistoryEndpoint(ContentReviewBaseEndpoint):
 class ContentReviewSummaryEndpoint(ContentReviewBaseEndpoint):
     """Average scores per writer, and how many reviews each reviewer has done."""
 
-    @allow_permission([ROLE.ADMIN])
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def get(self, request, slug, project_id):
+        self.require_view_access(request, project_id)
         reviews = ContentReview.objects.filter(
             workspace__slug=slug, project_id=project_id, issue__deleted_at__isnull=True
         )
@@ -202,8 +222,10 @@ class ContentReviewSummaryEndpoint(ContentReviewBaseEndpoint):
 class ContentReviewSubmitEndpoint(ContentReviewBaseEndpoint):
     """Approve a draft or ask for changes."""
 
-    @allow_permission([ROLE.ADMIN])
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def post(self, request, slug, project_id, pk):
+        if not get_review_access(request.user, project_id).can_review:
+            raise ReviewError("not_a_reviewer", "Only this project's reviewers can score drafts", 403)
         serializer = ContentReviewSubmitSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         review = submit_review(

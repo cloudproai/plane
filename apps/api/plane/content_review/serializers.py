@@ -6,7 +6,7 @@
 from rest_framework import serializers
 
 # Module imports
-from .models import MAX_SCORE, MIN_APPROVAL_SCORE, MIN_SCORE, ContentReview, ReviewDecision
+from .models import MAX_SCORE, MIN_SCORE, ContentReview, ReviewDecision
 
 
 class ContentReviewSubmitSerializer(serializers.Serializer):
@@ -15,10 +15,6 @@ class ContentReviewSubmitSerializer(serializers.Serializer):
     feedback = serializers.CharField(required=False, allow_blank=True, default="", max_length=10000)
 
     def validate(self, attrs):
-        if attrs["decision"] == ReviewDecision.APPROVED and attrs["score"] < MIN_APPROVAL_SCORE:
-            raise serializers.ValidationError(
-                {"score": f"A draft needs a score of at least {MIN_APPROVAL_SCORE} to be approved"}
-            )
         if attrs["decision"] == ReviewDecision.CHANGES_REQUESTED and not attrs["feedback"]:
             raise serializers.ValidationError({"feedback": "Write what should change"})
         return attrs
@@ -28,6 +24,13 @@ class ContentReviewSettingsSerializer(serializers.Serializer):
     in_review = serializers.UUIDField()
     ready_to_publish = serializers.UUIDField()
     changes_requested = serializers.UUIDField()
+    # Whatever is left out from here on stays as it is
+    # Empty: the project's admins review
+    reviewer_ids = serializers.ListField(child=serializers.UUIDField(), required=False, max_length=100)
+    min_approval_score = serializers.IntegerField(min_value=MIN_SCORE, max_value=MAX_SCORE, required=False)
+    # Empty: work can move anywhere without an approval
+    approval_state_ids = serializers.ListField(child=serializers.UUIDField(), required=False, max_length=100)
+    admins_can_skip_review = serializers.BooleanField(required=False)
 
 
 class ContentReviewSerializer(serializers.ModelSerializer):
