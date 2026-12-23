@@ -33,7 +33,7 @@ export const ContentReviewRoot = observer(function ContentReviewRoot(props: Prop
   // router
   const searchParams = useSearchParams();
   // states
-  const [activeTab, setActiveTab] = useState<TReviewTab>(
+  const [selectedTab, setSelectedTab] = useState<TReviewTab>(
     // the project's state settings link straight to the review settings
     searchParams.get("tab") === "settings" ? "settings" : "queue"
   );
@@ -41,7 +41,9 @@ export const ContentReviewRoot = observer(function ContentReviewRoot(props: Prop
   // hooks
   const { t } = useTranslation();
   const { getProjectStates } = useProjectState();
-  const { settings, states, error } = useReviewSettings(workspaceSlug, projectId);
+  const { settings, states, isAdmin, error } = useReviewSettings(workspaceSlug, projectId);
+  // derived values
+  const activeTab = selectedTab === "settings" && !isAdmin ? "queue" : selectedTab;
 
   if (!settings || !getProjectStates(projectId)) {
     if (error)
@@ -57,11 +59,11 @@ export const ContentReviewRoot = observer(function ContentReviewRoot(props: Prop
   return (
     <div className="flex size-full flex-col">
       <div className="shrink-0 border-b border-subtle px-page-x pt-2">
-        <Tabs variant="underline" value={activeTab} onValueChange={(tab: TReviewTab) => setActiveTab(tab)}>
+        <Tabs variant="underline" value={activeTab} onValueChange={(tab: TReviewTab) => setSelectedTab(tab)}>
           <TabsList>
             <Tab value="queue" label={t("content_review.queue")} />
             <Tab value="history" label={t("content_review.history.title")} />
-            <Tab value="settings" label={t("content_review.settings.title")} />
+            {isAdmin && <Tab value="settings" label={t("content_review.settings.title")} />}
           </TabsList>
         </Tabs>
       </div>
@@ -80,8 +82,12 @@ export const ContentReviewRoot = observer(function ContentReviewRoot(props: Prop
               assetKey="state"
               assetClassName="size-20"
               title={t("content_review.not_set_up_title")}
-              description={t("content_review.not_set_up_description")}
-              actions={[{ label: t("content_review.settings.choose"), onClick: () => setActiveTab("settings") }]}
+              description={t(isAdmin ? "content_review.not_set_up_description" : "content_review.not_set_up_ask_admin")}
+              actions={
+                isAdmin
+                  ? [{ label: t("content_review.settings.choose"), onClick: () => setSelectedTab("settings") }]
+                  : undefined
+              }
             />
           ))}
         {activeTab === "history" && <ReviewHistory projectId={projectId} workspaceSlug={workspaceSlug} />}

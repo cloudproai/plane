@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
-"""Content review: project admins score a draft, and the work item moves on with it."""
+"""Content review: reviewers score a draft, and the work item moves on with it."""
 
 from unittest.mock import patch
 from uuid import uuid4
@@ -13,6 +13,8 @@ from rest_framework.test import APIClient
 
 from plane.content_review.models import ContentReview, ContentReviewSettings
 from plane.db.models import (
+    APIToken,
+    DraftIssue,
     Issue,
     IssueAssignee,
     IssueComment,
@@ -116,7 +118,10 @@ def state_ids(project, in_review, ready_to_publish, changes_requested):
 def read_settings(client, project):
     response = client.get(reviews_url(project, "settings/"))
     assert response.status_code == 200
-    return {key: value if isinstance(value, bool) else value and str(value) for key, value in response.data.items()}
+    return {
+        key: value if isinstance(value, (bool, int, list)) else value and str(value)
+        for key, value in response.data.items()
+    }
 
 
 APPROVE = {"score": 8, "decision": "approved", "feedback": "Good hook"}
@@ -269,7 +274,7 @@ class TestSubmitReview:
         assert (response.status_code, response.data["code"]) == (400, "review_not_set_up")
         assert session_client.get(reviews_url(plain, "queue/")).data["code"] == "review_not_set_up"
 
-    @pytest.mark.parametrize("score,decision", [(0, "changes_requested"), (11, "approved"), (4, "approved"), (7, "x")])
+    @pytest.mark.parametrize("score,decision", [(0, "changes_requested"), (11, "approved"), (7, "x")])
     def test_database_refuses_bad_rows(self, project, score, decision):
         issue = make_issue(project)
         with pytest.raises(IntegrityError), transaction.atomic():
@@ -472,7 +477,20 @@ class TestReviewSettings:
 
     def test_states_are_matched_by_name_until_an_admin_chooses(self, session_client, workspace, project, create_user):
         defaults = state_ids(project, "In Review", "Ready to Publish", "Changes Requested")
-        assert read_settings(session_client, project) == {**defaults, "is_saved": False}
+        published = State.objects.get(project=project, name="Published")
+        nobody_chosen = {
+            "is_saved": False,
+            "reviewer_ids": [],
+            "can_review": True,
+            "min_approval_score": 5,
+            "admins_can_skip_review": True,
+        }
+        settings = read_settings(session_client, project)
+        assert [str(state_id) for state_id in settings.pop("approval_state_ids")] == [
+            defaults["ready_to_publish"],
+            str(published.id),
+        ]
+        assert settings == {**defaults, **nobody_chosen}
 
         plain = make_project(workspace, create_user, "PL", {"Writing": "started", "In Review": "started"})
         in_review = str(State.objects.get(project=plain, name="In Review").id)
@@ -480,7 +498,8 @@ class TestReviewSettings:
             "in_review": in_review,
             "ready_to_publish": None,
             "changes_requested": None,
-            "is_saved": False,
+            "approval_state_ids": [],
+            **nobody_chosen,
         }
 
     def test_reviews_follow_the_chosen_states(self, session_client, workspace, project):
@@ -601,3 +620,354 @@ class TestReviewSettings:
 
         assert client_for(writer).post(send_url(project, issue)).status_code == 200
         assert state_name(issue) == "In Review"
+
+
+@pytest.mark.contract
+class TestReviewers:
+    """Once an admin chose reviewers, only they score drafts."""
+
+    def choose(self, client, project, *users):
+        states = state_ids(project, "In Review", "Ready to Publish", "Changes Requested")
+        body = {**states, "reviewer_ids": [str(user.id) for user in users]}
+        return client.put(reviews_url(project, "settings/"), body, format="json")
+
+    def can_review(self, user, project):
+        return read_settings(client_for(user), project)["can_review"]
+
+    def views(self, user, project):
+        return {client_for(user).get(reviews_url(project, suffix)).status_code for suffix in ("", "queue/", "summary/")}
+
+    def submit(self, user, project, body=APPROVE):
+        return client_for(user).post(submit_url(project, make_issue(project)), body, format="json")
+
+    def test_only_chosen_reviewers_score_drafts(self, session_client, workspace, project, create_user):
+        reviewer, member = make_user(workspace, project), make_user(workspace, project)
+        admin = make_user(workspace, project, role=20)
+        workspace_admin = make_user(workspace, project, workspace_role=20)
+
+        response = self.choose(session_client, project, reviewer)
+        assert (response.status_code, response.data["reviewer_ids"]) == (200, [reviewer.id])
+        # the admin who chose someone else can no longer review
+        assert response.data["can_review"] is False
+
+        for body in (APPROVE, CHANGES):
+            assert self.submit(reviewer, project, body).status_code == 201
+            for user in (create_user, admin, workspace_admin):
+                response = self.submit(user, project, body)
+                assert (response.status_code, response.data["code"]) == (403, "not_a_reviewer")
+            assert self.submit(member, project, body).status_code == 403
+        assert set(ContentReview.objects.values_list("reviewer_id", flat=True)) == {reviewer.id}
+
+        assert self.can_review(reviewer, project) is True
+        assert not any(self.can_review(user, project) for user in (admin, workspace_admin, member))
+
+    def test_reviewers_and_admins_see_the_reviews(self, session_client, workspace, project):
+        reviewer, member = make_user(workspace, project), make_user(workspace, project)
+        admin, guest = make_user(workspace, project, role=20), make_user(workspace, project, role=5)
+        self.choose(session_client, project, reviewer)
+
+        assert self.views(reviewer, project) == self.views(admin, project) == {200}
+        assert self.views(member, project) == self.views(guest, project) == {403}
+
+    def test_reviewers_cannot_change_the_settings(self, session_client, workspace, project):
+        reviewer = make_user(workspace, project)
+        self.choose(session_client, project, reviewer)
+
+        assert self.choose(client_for(reviewer), project).status_code == 403
+        assert read_settings(session_client, project)["reviewer_ids"] == [reviewer.id]
+
+    def test_admins_review_again_when_the_list_is_emptied(self, session_client, workspace, project, create_user):
+        reviewer = make_user(workspace, project)
+        self.choose(session_client, project, reviewer)
+        assert self.submit(create_user, project).status_code == 403
+
+        assert self.choose(session_client, project).data["reviewer_ids"] == []
+        assert self.submit(create_user, project).status_code == 201
+        assert self.submit(reviewer, project).status_code == 403
+        assert self.views(reviewer, project) == {403}
+
+    @pytest.mark.parametrize("change", [{"is_active": False}, {"role": 5}])
+    def test_people_who_left_do_not_block_reviews(self, session_client, workspace, project, create_user, change):
+        """Leaving the project, or becoming a guest, takes someone off the list."""
+        first, second = make_user(workspace, project), make_user(workspace, project)
+        self.choose(session_client, project, first, second)
+
+        ProjectMember.objects.filter(project=project, member=first).update(**change)
+        assert read_settings(session_client, project)["reviewer_ids"] == [second.id]
+        assert self.submit(first, project).status_code == 403
+        assert self.submit(create_user, project).status_code == 403
+
+        ProjectMember.objects.filter(project=project, member=second).update(**change)
+        assert read_settings(session_client, project)["reviewer_ids"] == []
+        assert self.submit(create_user, project).status_code == 201
+
+    def test_unusable_reviewers_are_refused(self, session_client, workspace, project, create_user):
+        reviewer = make_user(workspace, project)
+        self.choose(session_client, project, reviewer)
+        other_project = make_project(workspace, create_user, "OT")
+        gone = make_user(workspace, project)
+        ProjectMember.objects.filter(project=project, member=gone).update(is_active=False)
+
+        for user in (make_user(workspace, project, role=5), make_user(workspace, other_project), gone):
+            response = self.choose(session_client, project, reviewer, user)
+            assert (response.status_code, response.data["code"]) == (400, "invalid_reviewer")
+        body = state_ids(project, "In Review", "Ready to Publish", "Changes Requested")
+        for bad in (None, "nope", ["nope"]):
+            response = session_client.put(
+                reviews_url(project, "settings/"), {**body, "reviewer_ids": bad}, format="json"
+            )
+            assert response.status_code == 400
+        assert read_settings(session_client, project)["reviewer_ids"] == [reviewer.id]
+
+    def test_saving_only_the_states_keeps_the_reviewers(self, session_client, workspace, project):
+        reviewer = make_user(workspace, project)
+        self.choose(session_client, project, reviewer)
+
+        states = state_ids(project, "In Review", "Published", "Changes Requested")
+        response = session_client.put(reviews_url(project, "settings/"), states, format="json")
+        assert (response.status_code, response.data["reviewer_ids"]) == (200, [reviewer.id])
+        # naming someone twice counts once
+        assert self.choose(session_client, project, reviewer, reviewer).data["reviewer_ids"] == [reviewer.id]
+
+    def test_every_project_has_its_own_reviewers(self, session_client, workspace, project, create_user):
+        reviewer = make_user(workspace, project)
+        other_project = make_project(workspace, create_user, "OT")
+        ProjectMember.objects.create(project=other_project, member=reviewer, workspace=workspace, role=15)
+        self.choose(session_client, project, reviewer)
+
+        assert read_settings(session_client, other_project)["reviewer_ids"] == []
+        assert self.submit(reviewer, other_project).status_code == 403
+        assert self.submit(create_user, other_project).status_code == 201
+
+
+def work_item_url(project, issue=None, prefix="/api"):
+    kind = "issues" if prefix == "/api" else "work-items"
+    suffix = f"{issue.id}/" if issue else ""
+    return f"{prefix}/workspaces/{project.workspace.slug}/projects/{project.id}/{kind}/{suffix}"
+
+
+def save_rules(admin, project, **rules):
+    """Save the settings with the default states and these rules."""
+    states = state_ids(project, "In Review", "Ready to Publish", "Changes Requested")
+    return client_for(admin).put(reviews_url(project, "settings/"), {**states, **rules}, format="json")
+
+
+def api_key_client_for(user):
+    client = APIClient()
+    client.credentials(HTTP_X_API_KEY=APIToken.objects.create(user=user, label="t").token)
+    return client
+
+
+@pytest.mark.contract
+class TestApprovalNeedsAReview:
+    """Only a review, or a project admin, puts a work item in the approved state."""
+
+    @pytest.fixture
+    def approved(self, project):
+        return State.objects.get(project=project, name="Ready to Publish")
+
+    @pytest.fixture
+    def writer(self, workspace, project):
+        return make_user(workspace, project)
+
+    @pytest.mark.parametrize("is_reviewer", [False, True])
+    def test_members_and_reviewers_cannot_move_work_there(self, project, create_user, writer, approved, is_reviewer):
+        if is_reviewer:
+            save_rules(create_user, project, reviewer_ids=[str(writer.id)])
+        issue = make_issue(project)
+
+        response = client_for(writer).patch(
+            work_item_url(project, issue), {"state_id": str(approved.id), "name": "New"}, format="json"
+        )
+
+        assert response.status_code == 400
+        assert response.data["code"] == ["needs_approval"]
+        assert "Ready to Publish" in response.data["error"][0]
+        issue.refresh_from_db()
+        assert (issue.state.name, issue.name) == ("In Review", "Blog")
+
+    def test_a_reviewer_still_approves(self, project, create_user, writer, approved):
+        save_rules(create_user, project, reviewer_ids=[str(writer.id)])
+        issue = make_issue(project)
+
+        assert client_for(writer).post(submit_url(project, issue), APPROVE, format="json").status_code == 201
+        assert state_name(issue) == "Ready to Publish"
+
+    @pytest.mark.parametrize("role,workspace_role", [(20, 15), (15, 20)])
+    def test_admins_can_move_work_there(self, workspace, project, create_user, approved, role, workspace_role):
+        # A list of other reviewers does not take this away from admins
+        save_rules(create_user, project, reviewer_ids=[str(make_user(workspace, project).id)])
+        admin = make_user(workspace, project, role=role, workspace_role=workspace_role)
+        issue = make_issue(project)
+
+        response = client_for(admin).patch(work_item_url(project, issue), {"state_id": str(approved.id)}, format="json")
+
+        assert response.status_code == 204
+        assert state_name(issue) == "Ready to Publish"
+
+    def test_other_changes_stay_open_to_members(self, project, writer, approved):
+        client = client_for(writer)
+        issue = make_issue(project, state="Ready to Publish")
+        url = work_item_url(project, issue)
+
+        # The app may send the state along with another change
+        body = {"name": "New", "state_id": str(approved.id)}
+        assert client.patch(url, body, format="json").status_code == 204
+        # Approved work can be published, and brought back when that was a mistake
+        for name in ("Published", "Ready to Publish", "Published", "In Review", "Writing"):
+            state = State.objects.get(project=project, name=name)
+            assert client.patch(url, {"state_id": str(state.id)}, format="json").status_code == 204
+            assert state_name(issue) == name
+
+    def test_members_cannot_create_work_there(self, workspace, project, writer, approved):
+        client = client_for(writer)
+        body = {"name": "Blog", "state_id": str(approved.id)}
+        draft = DraftIssue.objects.create(workspace=workspace, project=project, name="Blog", created_by=writer)
+        DraftIssue.objects.filter(pk=draft.pk).update(created_by=writer)
+        draft_url = f"/api/workspaces/{workspace.slug}/draft-to-issue/{draft.id}/"
+
+        for url in (work_item_url(project), draft_url):
+            response = client.post(url, body, format="json")
+            assert response.status_code == 400
+            assert response.data["code"] == ["needs_approval"]
+        assert not Issue.objects.filter(project=project).exists()
+        assert client.post(work_item_url(project), {"name": "Blog"}, format="json").status_code == 201
+
+    def test_the_public_api_has_the_same_rule(self, project, create_user, writer, approved):
+        issue = make_issue(project)
+        url = work_item_url(project, issue, prefix="/api/v1")
+        list_url = work_item_url(project, prefix="/api/v1")
+        body = {"state": str(approved.id)}
+        member = api_key_client_for(writer)
+
+        assert member.patch(url, body, format="json").data["code"] == ["needs_approval"]
+        assert member.post(list_url, {**body, "name": "Blog"}, format="json").data["code"] == ["needs_approval"]
+        assert state_name(issue) == "In Review"
+        assert Issue.objects.filter(project=project).count() == 1
+
+        assert api_key_client_for(create_user).patch(url, body, format="json").status_code == 200
+        assert state_name(issue) == "Ready to Publish"
+
+    def test_the_rule_follows_the_chosen_state(self, session_client, project, writer, approved):
+        settings = state_ids(project, "In Review", "Published", "Changes Requested")
+        assert session_client.put(reviews_url(project, "settings/"), settings, format="json").status_code == 200
+        assert session_client.get(reviews_url(project, "settings/")).data["approval_state_ids"] == [
+            State.objects.get(project=project, name="Published").id
+        ]
+        published = State.objects.get(project=project, name="Published")
+        client = client_for(writer)
+        issue = make_issue(project)
+        url = work_item_url(project, issue)
+
+        assert client.patch(url, {"state_id": str(published.id)}, format="json").status_code == 400
+        assert client.patch(url, {"state_id": str(approved.id)}, format="json").status_code == 204
+
+    def test_projects_without_reviews_are_not_limited(self, workspace, create_user):
+        project = make_project(workspace, create_user, "NR", {"Writing": "started", "Ready to Publish": "started"})
+        writer = make_user(workspace, project)
+        issue = make_issue(project, state="Writing")
+        ready = State.objects.get(project=project, name="Ready to Publish")
+
+        url = work_item_url(project, issue)
+        assert client_for(writer).patch(url, {"state_id": str(ready.id)}, format="json").status_code == 204
+
+
+@pytest.mark.contract
+class TestReviewRules:
+    """The rules a project admin can change: the lowest score, what needs an approval, and who may skip it."""
+
+    def move(self, user, project, issue, name):
+        state = State.objects.get(project=project, name=name)
+        body = {"state_id": str(state.id)}
+        return client_for(user).patch(work_item_url(project, issue), body, format="json").status_code
+
+    def ids(self, project, *names):
+        return [str(State.objects.get(project=project, name=name).id) for name in names]
+
+    def test_published_needs_an_approval_by_default(self, workspace, project, create_user):
+        writer = make_user(workspace, project)
+        issue = make_issue(project)
+
+        assert self.move(writer, project, issue, "Published") == 400
+        assert state_name(issue) == "In Review"
+
+        client_for(create_user).post(submit_url(project, issue), APPROVE, format="json")
+        assert self.move(writer, project, issue, "Published") == 204
+        assert state_name(issue) == "Published"
+
+    def test_admins_choose_what_needs_an_approval(self, workspace, project, create_user):
+        writer = make_user(workspace, project)
+        response = save_rules(create_user, project, approval_state_ids=self.ids(project, "Cancelled"))
+
+        # The state after approval is part of it, or work could take a detour
+        assert [str(i) for i in response.data["approval_state_ids"]] == self.ids(
+            project, "Ready to Publish", "Cancelled"
+        )
+        assert self.move(writer, project, make_issue(project), "Cancelled") == 400
+        assert self.move(writer, project, make_issue(project), "Ready to Publish") == 400
+        assert self.move(writer, project, make_issue(project), "Published") == 204
+
+    def test_admins_can_turn_it_off(self, workspace, project, create_user):
+        writer = make_user(workspace, project)
+        assert save_rules(create_user, project, approval_state_ids=[]).data["approval_state_ids"] == []
+
+        for name in ("Ready to Publish", "Published"):
+            assert self.move(writer, project, make_issue(project), name) == 204
+
+    def test_admins_can_be_held_to_the_rule_too(self, project, create_user):
+        assert save_rules(create_user, project, admins_can_skip_review=False).data["admins_can_skip_review"] is False
+        issue = make_issue(project)
+
+        assert self.move(create_user, project, issue, "Ready to Publish") == 400
+        assert client_for(create_user).post(submit_url(project, issue), APPROVE, format="json").status_code == 201
+        assert self.move(create_user, project, issue, "Published") == 204
+
+    @pytest.mark.parametrize("lowest,refused,accepted", [(7, 6, 7), (3, 2, 3), (10, 9, 10)])
+    def test_the_lowest_score_is_a_setting(self, project, create_user, lowest, refused, accepted):
+        assert save_rules(create_user, project, min_approval_score=lowest).data["min_approval_score"] == lowest
+        client = client_for(create_user)
+        issue = make_issue(project)
+        url = submit_url(project, issue)
+
+        response = client.post(url, {**APPROVE, "score": refused}, format="json")
+        assert (response.status_code, response.data["code"]) == (400, "score_too_low")
+        assert ContentReview.objects.count() == 0
+        # A high score may still need changes
+        assert client.post(url, {**CHANGES, "score": 10}, format="json").status_code == 201
+        issue = make_issue(project)
+        assert client.post(submit_url(project, issue), {**APPROVE, "score": accepted}, format="json").status_code == 201
+
+    def test_rules_that_are_left_out_stay_the_same(self, project, create_user):
+        rules = {
+            "min_approval_score": 8,
+            "admins_can_skip_review": False,
+            "approval_state_ids": self.ids(project, "Ready to Publish"),
+        }
+        save_rules(create_user, project, **rules)
+        response = save_rules(create_user, project)
+
+        assert response.status_code == 200
+        saved = {key: response.data[key] for key in rules}
+        assert {**saved, "approval_state_ids": [str(i) for i in saved["approval_state_ids"]]} == rules
+
+    def test_unusable_rules_are_refused(self, workspace, project, create_user):
+        other = make_project(workspace, create_user, "OT")
+        for bad in (
+            {"min_approval_score": 0},
+            {"min_approval_score": 11},
+            {"admins_can_skip_review": "maybe"},
+            {"approval_state_ids": ["nope"]},
+            {"approval_state_ids": self.ids(other, "Published")},
+            # Nobody could send work for review, or send it back
+            {"approval_state_ids": self.ids(project, "In Review")},
+            {"approval_state_ids": self.ids(project, "Changes Requested")},
+        ):
+            assert save_rules(create_user, project, **bad).status_code == 400
+        assert ContentReviewSettings.objects.count() == 0
+
+    def test_a_deleted_state_no_longer_needs_an_approval(self, project, create_user):
+        save_rules(create_user, project)
+        State.objects.get(project=project, name="Published").delete()
+
+        settings = read_settings(client_for(create_user), project)
+        assert [str(i) for i in settings["approval_state_ids"]] == self.ids(project, "Ready to Publish")

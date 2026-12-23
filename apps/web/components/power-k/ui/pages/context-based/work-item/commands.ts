@@ -31,6 +31,7 @@ import type { ICycle, IIssueLabel, IModule, TIssue, TIssuePriorities } from "@pl
 import { EIssueServiceType, EUserPermissions } from "@plane/types";
 import { copyTextToClipboard } from "@plane/utils";
 // components
+import { useApprovalGuard } from "@/components/content-review/use-approval-guard";
 import type { TPowerKCommandConfig } from "@/components/power-k/core/types";
 // hooks
 import { useProjectEstimates } from "@/hooks/store/estimates";
@@ -68,6 +69,7 @@ export const usePowerKWorkItemContextBasedCommands = (): TPowerKCommandConfig[] 
   const entityId = entityIdentifier ? getIssueIdByIdentifier(entityIdentifier.toString()) : null;
   const entityDetails = entityId ? getIssueById(entityId) : null;
   const isEpic = !!entityDetails?.is_epic;
+  const isBlocked = useApprovalGuard(entityDetails?.project_id);
   const projectDetails = entityDetails?.project_id ? getProjectById(entityDetails?.project_id) : undefined;
   const isCurrentUserAssigned = !!entityDetails?.assignee_ids?.includes(currentUser?.id ?? "");
   const isEstimateEnabled = entityDetails?.project_id
@@ -154,6 +156,7 @@ export const usePowerKWorkItemContextBasedCommands = (): TPowerKCommandConfig[] 
           type: "success",
           title: t("power_k.contextual_actions.work_item.copy_id_toast_success"),
         });
+        return undefined;
       })
       .catch(() => {
         setToast({
@@ -171,6 +174,7 @@ export const usePowerKWorkItemContextBasedCommands = (): TPowerKCommandConfig[] 
           type: "success",
           title: t("power_k.contextual_actions.work_item.copy_title_toast_success"),
         });
+        return undefined;
       })
       .catch(() => {
         setToast({
@@ -189,6 +193,7 @@ export const usePowerKWorkItemContextBasedCommands = (): TPowerKCommandConfig[] 
           type: "success",
           title: t("power_k.contextual_actions.work_item.copy_url_toast_success"),
         });
+        return undefined;
       })
       .catch(() => {
         setToast({
@@ -210,7 +215,7 @@ export const usePowerKWorkItemContextBasedCommands = (): TPowerKCommandConfig[] 
       page: "update-work-item-state",
       onSelect: (data) => {
         const stateId = data as string;
-        if (entityDetails?.state_id === stateId) return;
+        if (entityDetails?.state_id === stateId || isBlocked(stateId, entityDetails?.state_id)) return;
         handleUpdateEntity({
           state_id: stateId,
         });

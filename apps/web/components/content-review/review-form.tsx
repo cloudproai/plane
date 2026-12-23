@@ -14,12 +14,12 @@ import { useTranslation } from "@plane/i18n";
 // services
 import type { TReviewDecision, TReviewQueueItem } from "@/services/content-review.service";
 import { ContentReviewService } from "@/services/content-review.service";
+// local imports
+import { useReviewSettings } from "./use-review-settings";
 
 const contentReviewService = new ContentReviewService();
 
-const SCORES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-// the API enforces the same limit
-const MIN_APPROVAL_SCORE = 5;
+export const SCORES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
 export type TReviewFormValue = {
   score: number | undefined;
@@ -45,8 +45,10 @@ export const ReviewForm = observer(function ReviewForm(props: Props) {
   const [errors, setErrors] = useState<{ score?: string; feedback?: string }>({});
   // hooks
   const { t } = useTranslation();
-
-  const scoreHint = t("content_review.score_hint", { min: MIN_APPROVAL_SCORE });
+  const { settings, mutate: refreshSettings } = useReviewSettings(workspaceSlug, projectId);
+  // derived values
+  const minApprovalScore = settings?.min_approval_score ?? 0;
+  const isBelowApprovalScore = value.score !== undefined && value.score < minApprovalScore;
 
   const handleChange = (change: Partial<TReviewFormValue>) => {
     setErrors({});
@@ -57,7 +59,6 @@ export const ReviewForm = observer(function ReviewForm(props: Props) {
     const { score } = value;
     const feedback = value.feedback.trim();
     if (score === undefined) return setErrors({ score: t("content_review.needs_score") });
-    if (decision === "approved" && score < MIN_APPROVAL_SCORE) return setErrors({ score: scoreHint });
     if (decision === "changes_requested" && !feedback)
       return setErrors({ feedback: t("content_review.needs_feedback") });
 
@@ -77,12 +78,16 @@ export const ReviewForm = observer(function ReviewForm(props: Props) {
     } catch (error) {
       const code = (error as { code?: string } | undefined)?.code;
       const hasLeftQueue = code === "not_in_review" || code === "not_found";
-      setToast({
-        type: "error",
-        title: t("common.error.label"),
-        message: t(hasLeftQueue ? "content_review.toast.not_in_review" : "content_review.toast.error"),
-      });
+      const isNoReviewer = code === "not_a_reviewer";
+      const isScoreTooLow = code === "score_too_low";
+      let message = "content_review.toast.error";
+      if (hasLeftQueue) message = "content_review.toast.not_in_review";
+      if (isNoReviewer) message = "content_review.toast.not_a_reviewer";
+      if (isScoreTooLow) message = "content_review.toast.score_too_low";
+      setToast({ type: "error", title: t("common.error.label"), message: t(message) });
       if (hasLeftQueue) onDone();
+      // an admin changed the settings in the meantime
+      if (isNoReviewer || isScoreTooLow) refreshSettings();
     } finally {
       setSubmitting(undefined);
     }
@@ -117,7 +122,7 @@ export const ReviewForm = observer(function ReviewForm(props: Props) {
               errors.score ? "text-caption-md-regular text-danger-primary" : "text-caption-md-regular text-tertiary"
             }
           >
-            {errors.score ?? scoreHint}
+            {errors.score ?? t("content_review.score_hint", { min: minApprovalScore })}
           </p>
         </div>
       </fieldset>
@@ -143,7 +148,7 @@ export const ReviewForm = observer(function ReviewForm(props: Props) {
           label={t("content_review.approve")}
           onClick={() => handleSubmit("approved")}
           loading={submitting === "approved"}
-          disabled={submitting === "changes_requested"}
+          disabled={isBelowApprovalScore || submitting === "changes_requested"}
         />
         <Button
           variant="secondary"

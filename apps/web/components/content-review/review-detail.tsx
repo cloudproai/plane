@@ -22,6 +22,7 @@ import { PastReview } from "./past-review";
 import type { TReviewFormValue } from "./review-form";
 import { ReviewForm } from "./review-form";
 import { ReviewPerson } from "./review-person";
+import { useReviewSettings } from "./use-review-settings";
 
 type Props = {
   formValue: TReviewFormValue;
@@ -40,6 +41,7 @@ export const ReviewDetail = observer(function ReviewDetail(props: Props) {
   // hooks
   const { t } = useTranslation();
   const { getPartialProjectById } = useProject();
+  const { settings } = useReviewSettings(workspaceSlug, projectId);
   // derived values
   const projectIdentifier = getPartialProjectById(projectId)?.identifier;
   const draft =
@@ -136,14 +138,19 @@ export const ReviewDetail = observer(function ReviewDetail(props: Props) {
       </div>
       <div className="shrink-0 border-t border-subtle bg-surface-1">
         <div className="mx-auto max-w-4xl px-page-x py-4">
-          <ReviewForm
-            item={item}
-            onChange={onFormChange}
-            onDone={onDone}
-            projectId={projectId}
-            value={formValue}
-            workspaceSlug={workspaceSlug}
-          />
+          {settings?.can_review ? (
+            <ReviewForm
+              item={item}
+              onChange={onFormChange}
+              onDone={onDone}
+              projectId={projectId}
+              value={formValue}
+              workspaceSlug={workspaceSlug}
+            />
+          ) : (
+            // an admin who is not one of the chosen reviewers
+            <p className="text-body-xs-regular text-secondary">{t("content_review.reviewers_only")}</p>
+          )}
         </div>
       </div>
     </section>

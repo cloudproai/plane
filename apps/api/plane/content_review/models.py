@@ -11,8 +11,8 @@ from plane.db.models.project import ProjectBaseModel
 
 MIN_SCORE = 1
 MAX_SCORE = 10
-# A draft can only be approved with at least this score
-MIN_APPROVAL_SCORE = 5
+# The lowest score for an approval, until a project admin chooses another one
+DEFAULT_APPROVAL_SCORE = 5
 
 
 class ReviewDecision(models.TextChoices):
@@ -54,10 +54,6 @@ class ContentReview(ProjectBaseModel):
                 condition=models.Q(decision__in=ReviewDecision.values),
                 name="content_review_decision_valid",
             ),
-            models.CheckConstraint(
-                condition=~models.Q(decision=ReviewDecision.APPROVED) | models.Q(score__gte=MIN_APPROVAL_SCORE),
-                name="content_review_approval_score",
-            ),
         ]
 
     def __str__(self):
@@ -65,12 +61,19 @@ class ContentReview(ProjectBaseModel):
 
 
 class ContentReviewSettings(ProjectBaseModel):
-    """The states a project admin chose for each step of a review. Without a row, states are matched by name."""
+    """What a project admin chose for reviews. `read_review_settings` has the defaults for projects without a row."""
 
     # No reverse accessors: a deleted state is noticed when the settings are read
     in_review_state = models.ForeignKey("db.State", on_delete=models.SET_NULL, null=True, related_name="+")
     ready_to_publish_state = models.ForeignKey("db.State", on_delete=models.SET_NULL, null=True, related_name="+")
     changes_requested_state = models.ForeignKey("db.State", on_delete=models.SET_NULL, null=True, related_name="+")
+    # The only people who may score drafts. While nobody here can review, the project's admins do.
+    reviewers = models.ManyToManyField(settings.AUTH_USER_MODEL, blank=True, related_name="+")
+    min_approval_score = models.PositiveSmallIntegerField(default=DEFAULT_APPROVAL_SCORE)
+    # Only approved work gets these states. While there are none, everyone can move work anywhere.
+    approval_states = models.ManyToManyField("db.State", blank=True, related_name="+")
+    # Whether project admins may put work in those states without a review
+    admins_can_skip_review = models.BooleanField(default=True)
 
     class Meta:
         verbose_name = "Content Review Settings"

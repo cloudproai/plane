@@ -74,7 +74,20 @@ export type TReviewStepStates = Record<TReviewStep, string>;
 export type TReviewSettings = Record<TReviewStep, string | null> & {
   /** Whether an admin chose the states. Until then the API finds them by name. */
   is_saved: boolean;
+  /** The only people who may score drafts. Empty while the project's admins do. */
+  reviewer_ids: string[];
+  /** Whether the current user may score drafts. */
+  can_review: boolean;
+  /** The lowest score a draft can be approved with. */
+  min_approval_score: number;
+  /** The states only approved work can move to. Empty when work can move anywhere. */
+  approval_state_ids: string[];
+  /** Whether project admins can move work to those states without a review. */
+  admins_can_skip_review: boolean;
 };
+
+export type TReviewSettingsPayload = TReviewStepStates &
+  Pick<TReviewSettings, "reviewer_ids" | "min_approval_score" | "approval_state_ids" | "admins_can_skip_review">;
 
 export type TReviewHistoryPage = TPaginationInfo & { results: TContentReview[] };
 
@@ -117,7 +130,11 @@ export class ContentReviewService extends APIService {
       });
   }
 
-  async updateSettings(workspaceSlug: string, projectId: string, data: TReviewStepStates): Promise<TReviewSettings> {
+  async updateSettings(
+    workspaceSlug: string,
+    projectId: string,
+    data: TReviewSettingsPayload
+  ): Promise<TReviewSettings> {
     return this.put(`/api/workspaces/${workspaceSlug}/projects/${projectId}/content-reviews/settings/`, data)
       .then((response) => response?.data)
       .catch((error) => {

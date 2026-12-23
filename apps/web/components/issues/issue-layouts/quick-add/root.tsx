@@ -16,6 +16,8 @@ import { AddOutline } from "@makeplane/propel/icons";
 import { setPromiseToast } from "@plane/blocks/toast";
 import type { IProject, TIssue, EIssueLayoutTypes } from "@plane/types";
 import { cn, createIssuePayload } from "@plane/utils";
+// components
+import { useApprovalGuard } from "@/components/content-review/use-approval-guard";
 // local imports
 import { QuickAddIssueFormRoot } from "./form";
 import { useCreateIssueToastActions } from "../../create-issue-toast-action-items";
@@ -69,6 +71,8 @@ export const QuickAddIssueRoot = observer(function QuickAddIssueRoot(props: TQui
   const { workspaceSlug, projectId } = useParams();
   // propel: toast actions cross the boundary as data, never as JSX
   const buildCreateIssueToastActions = useCreateIssueToastActions();
+  // approval guard
+  const isBlocked = useApprovalGuard(projectId?.toString());
   // states
   const [isOpen, setIsOpen] = useState(isQuickAddOpen ?? false);
   // form info
@@ -101,6 +105,7 @@ export const QuickAddIssueRoot = observer(function QuickAddIssueRoot(props: TQui
 
   const onSubmitHandler = async (formData: TIssue) => {
     if (isSubmitting || !workspaceSlug || !projectId) return;
+    if (isBlocked(prePopulatedData?.state_id)) return;
 
     reset({ ...defaultValues });
 

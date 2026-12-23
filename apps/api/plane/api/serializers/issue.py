@@ -11,6 +11,7 @@ from django.db import IntegrityError
 from rest_framework import serializers
 
 # Module imports
+from plane.content_review.states import check_state_change
 from plane.db.models import (
     Issue,
     IssueType,
@@ -157,6 +158,7 @@ class IssueSerializer(BaseSerializer):
             and not State.objects.filter(project_id=self.context.get("project_id"), pk=data.get("state").id).exists()
         ):
             raise serializers.ValidationError("State is not valid please pass a valid state_id")
+        check_state_change(self.context.get("project_id"), data.get("state"), self.instance)
 
         # Check parent issue is from workspace as it can be cross workspace
         if (

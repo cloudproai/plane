@@ -19,6 +19,7 @@ from .user import UserLiteSerializer
 from .state import StateLiteSerializer
 from .project import ProjectLiteSerializer
 from .workspace import WorkspaceLiteSerializer
+from plane.content_review.states import check_state_change
 from plane.db.models import (
     User,
     Issue,
@@ -190,6 +191,7 @@ class IssueCreateSerializer(BaseSerializer):
             ).exists()
         ):
             raise serializers.ValidationError("State is not valid please pass a valid state_id")
+        check_state_change(self.context.get("project_id"), attrs.get("state"), self.instance)
 
         # Check parent issue is from workspace as it can be cross workspace
         if (

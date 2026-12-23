@@ -13,21 +13,16 @@ from django.utils import timezone
 from django.utils.html import escape
 
 # Module imports
+from plane.app.permissions import ROLE
 from plane.app.serializers import IssueCommentSerializer
 from plane.bgtasks.issue_activities_task import issue_activity
 from plane.bgtasks.webhook_task import model_activity
-from plane.db.models import Issue, IssueAssignee, IssueComment, State
+from plane.db.models import Issue, IssueAssignee, IssueComment, ProjectMember, State
 from plane.db.models.state import StateGroup
 
 from .drafts import AVAILABLE, PRIVATE, collect_drafts
 from .models import MAX_SCORE, ContentReview, ContentReviewSettings, ReviewDecision
-
-# The steps of a review, with the state names they use until a project admin chooses other states
-DEFAULT_STATE_NAMES = {
-    "in_review": "in review",
-    "ready_to_publish": "ready to publish",
-    "changes_requested": "changes requested",
-}
+from .states import DEFAULT_STATE_NAMES, default_approval_states, is_project_admin, read_review_settings
 
 OPEN_GROUPS = (StateGroup.BACKLOG.value, StateGroup.UNSTARTED.value, StateGroup.STARTED.value)
 # Work that waits for a review or needs changes is not finished yet. Approved work may be.
@@ -55,43 +50,88 @@ class ReviewStates:
     changes_requested: State
 
 
-def find_review_states(project_id):
-    """The state of each review step, None where there is none, and whether an admin chose them."""
-    states = list(State.objects.filter(project_id=project_id).order_by("sequence"))
-    saved = ContentReviewSettings.objects.filter(project_id=project_id).first()
-    if saved:
-        # A chosen state that was deleted stays empty until an admin picks another one,
-        # so that work never moves to a state nobody chose
-        by_id = {state.id: state for state in states}
-        return {step: by_id.get(getattr(saved, f"{step}_state_id")) for step in DEFAULT_STATE_NAMES}, True
+@dataclass(frozen=True)
+class ReviewAccess:
+    """What one person may do with the project's reviews."""
 
-    by_name = {}
-    for state in states:
-        by_name.setdefault(state.name.strip().lower(), state)
-    return {step: by_name.get(name) for step, name in DEFAULT_STATE_NAMES.items()}, False
+    reviewer_ids: list
+    # See the queue, the history and the averages
+    can_view: bool
+    # Score drafts
+    can_review: bool
+
+
+def _possible_reviewers(project_id):
+    """Guests are left out, because they may not see all of the project's work."""
+    return ProjectMember.objects.filter(project_id=project_id, is_active=True, role__gte=ROLE.MEMBER.value)
+
+
+def get_review_access(user, project_id):
+    """Only the chosen reviewers may score drafts. Admins can always look, and review while nobody is chosen."""
+    chosen = ContentReviewSettings.objects.filter(project_id=project_id, reviewers__isnull=False).values("reviewers")
+    # Someone who left the project no longer counts, so a project never ends up without anyone who can review
+    reviewer_ids = list(
+        _possible_reviewers(project_id)
+        .filter(member_id__in=chosen)
+        .order_by("created_at")
+        .values_list("member_id", flat=True)
+    )
+
+    is_admin = is_project_admin(user, project_id)
+    can_review = user.id in reviewer_ids if reviewer_ids else is_admin
+    return ReviewAccess(reviewer_ids=reviewer_ids, can_view=is_admin or can_review, can_review=can_review)
 
 
 def get_review_states(project_id):
     """The project's three review states. Raises ReviewError when any of them is missing."""
-    states, _ = find_review_states(project_id)
-    if None in states.values():
+    settings = read_review_settings(project_id)
+    if not settings.is_set_up:
         raise ReviewError("review_not_set_up", "This project does not have a state for every review step", 400)
-    return ReviewStates(**states)
+    return ReviewStates(**settings.steps)
 
 
-def save_review_settings(*, slug, project_id, actor, state_ids):
-    """Store which state each review step uses. `state_ids` has one state id per step."""
-    if len(set(state_ids.values())) < len(state_ids):
+def save_review_settings(*, slug, project_id, actor, values):
+    """
+    Store how reviews work in this project. `values` comes from ContentReviewSettingsSerializer: it always has the
+    state of each step, and whatever else is left out stays as it is.
+    """
+    step_ids = {step: values[step] for step in DEFAULT_STATE_NAMES}
+    reviewer_ids = values.get("reviewer_ids")
+    approval_state_ids = values.get("approval_state_ids")
+
+    if len(set(step_ids.values())) < len(step_ids):
         raise ReviewError("same_state", "Choose a different state for each review step", 400)
-    states = State.objects.filter(workspace__slug=slug, project_id=project_id).in_bulk(state_ids.values())
-    for step, state_id in state_ids.items():
+    all_states = list(State.objects.filter(workspace__slug=slug, project_id=project_id).order_by("sequence"))
+    states = {state.id: state for state in all_states}
+    for step, state_id in step_ids.items():
         if state_id not in states or states[state_id].group not in ALLOWED_GROUPS[step]:
             raise ReviewError("invalid_state", f"This state cannot be used for {step}", 400)
+    for state_id in approval_state_ids or []:
+        # Work must be able to enter a review and to come back from it without an approval
+        if state_id not in states or state_id in (step_ids["in_review"], step_ids["changes_requested"]):
+            raise ReviewError("invalid_state", "Approval cannot be required for this state", 400)
 
-    ContentReviewSettings.objects.update_or_create(
-        project_id=project_id,
-        defaults={**{f"{step}_state_id": state_id for step, state_id in state_ids.items()}, "updated_by": actor},
-    )
+    if reviewer_ids:
+        found = _possible_reviewers(project_id).filter(member_id__in=reviewer_ids).values("member_id").distinct()
+        if found.count() < len(set(reviewer_ids)):
+            raise ReviewError("invalid_reviewer", "Reviewers must be members or admins of this project", 400)
+
+    fields = {name: values[name] for name in ("min_approval_score", "admins_can_skip_review") if name in values}
+    with transaction.atomic():
+        saved, is_new = ContentReviewSettings.objects.update_or_create(
+            project_id=project_id,
+            defaults={
+                **{f"{step}_state_id": state_id for step, state_id in step_ids.items()},
+                **fields,
+                "updated_by": actor,
+            },
+        )
+        if reviewer_ids is not None:
+            saved.reviewers.set(reviewer_ids)
+        if approval_state_ids is not None:
+            saved.approval_states.set(approval_state_ids)
+        elif is_new:
+            saved.approval_states.set(default_approval_states(all_states, states[step_ids["ready_to_publish"]]))
 
 
 def _lock_issue(slug, project_id, issue_id):
@@ -191,6 +231,9 @@ def _add_comment(issue, actor, comment_html, slug, origin):
 def submit_review(*, slug, project_id, issue_id, reviewer, score, decision, feedback, origin=None):
     """Save the review, its comment and the new state together, or none of them."""
     states = get_review_states(project_id)
+    min_score = read_review_settings(project_id).min_approval_score
+    if decision == ReviewDecision.APPROVED and score < min_score:
+        raise ReviewError("score_too_low", f"A draft needs a score of at least {min_score} to be approved", 400)
     next_state = states.ready_to_publish if decision == ReviewDecision.APPROVED else states.changes_requested
 
     with transaction.atomic():
