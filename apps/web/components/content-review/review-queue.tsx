@@ -21,6 +21,7 @@ import { useProject } from "@/hooks/store/use-project";
 // services
 import { ContentReviewService } from "@/services/content-review.service";
 // local imports
+import { ReviewStep } from "./past-review";
 import { ReviewDetail } from "./review-detail";
 import type { TReviewFormValue } from "./review-form";
 import { EMPTY_REVIEW_FORM } from "./review-form";
@@ -121,9 +122,7 @@ export const ReviewQueue = observer(function ReviewQueue(props: Props) {
                   ) : (
                     <span>{t("content_review.no_writer")}</span>
                   )}
-                  {item.past_reviews.length > 0 && (
-                    <span>{t("content_review.round", { number: item.past_reviews.length + 1 })}</span>
-                  )}
+                  <ReviewStep item={item} />
                 </span>
               </button>
             </li>
@@ -137,6 +136,7 @@ export const ReviewQueue = observer(function ReviewQueue(props: Props) {
         item={selected}
         onDone={() => handleDone(selected.id)}
         onFormChange={(value) => onFormsChange((current) => ({ ...current, [selected.id]: value }))}
+        onRefresh={() => mutate()}
         projectId={projectId}
         workspaceSlug={workspaceSlug}
       />

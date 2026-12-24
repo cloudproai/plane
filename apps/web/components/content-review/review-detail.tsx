@@ -18,7 +18,7 @@ import { useProject } from "@/hooks/store/use-project";
 import type { TReviewQueueItem } from "@/services/content-review.service";
 // local imports
 import { ReviewDraftViewer } from "./draft-viewer";
-import { PastReview } from "./past-review";
+import { PastReview, ReviewStep } from "./past-review";
 import type { TReviewFormValue } from "./review-form";
 import { ReviewForm } from "./review-form";
 import { ReviewPerson } from "./review-person";
@@ -29,13 +29,14 @@ type Props = {
   item: TReviewQueueItem;
   onDone: () => void;
   onFormChange: (value: TReviewFormValue) => void;
+  onRefresh: () => void;
   projectId: string;
   workspaceSlug: string;
 };
 
 /** The selected work item: who wrote it, its drafts, what was said before, and the review form. */
 export const ReviewDetail = observer(function ReviewDetail(props: Props) {
-  const { formValue, item, onDone, onFormChange, projectId, workspaceSlug } = props;
+  const { formValue, item, onDone, onFormChange, onRefresh, projectId, workspaceSlug } = props;
   // states
   const [selectedPageId, setSelectedPageId] = useState<string | undefined>(undefined);
   // hooks
@@ -84,11 +85,7 @@ export const ReviewDetail = observer(function ReviewDetail(props: Props) {
               <span className="text-tertiary">
                 {t("content_review.sent", { time: calculateTimeAgo(item.in_review_since) })}
               </span>
-              {item.past_reviews.length > 0 && (
-                <span className="text-tertiary">
-                  {t("content_review.round", { number: item.past_reviews.length + 1 })}
-                </span>
-              )}
+              <ReviewStep item={item} />
             </div>
           </header>
 
@@ -143,6 +140,7 @@ export const ReviewDetail = observer(function ReviewDetail(props: Props) {
               item={item}
               onChange={onFormChange}
               onDone={onDone}
+              onRefresh={onRefresh}
               projectId={projectId}
               value={formValue}
               workspaceSlug={workspaceSlug}

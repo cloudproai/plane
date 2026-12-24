@@ -20,6 +20,7 @@ from plane.bgtasks.webhook_task import model_activity
 from plane.db.models import Issue, IssueAssignee, IssueComment, ProjectMember, State
 from plane.db.models.state import StateGroup
 
+from .approvals import get_kept_score
 from .drafts import AVAILABLE, PRIVATE, collect_drafts
 from .models import MAX_SCORE, ContentReview, ContentReviewSettings, ReviewDecision
 from .states import DEFAULT_STATE_NAMES, default_approval_states, is_project_admin, read_review_settings
@@ -186,11 +187,15 @@ def _move_issue(issue, state, actor, slug, origin):
     transaction.on_commit(log_change, robust=True)
 
 
-def _comment_html(score, decision, feedback):
+def _comment_html(score, decision, feedback, is_check):
     # Feedback is plain text typed by the reviewer, so it is escaped before it becomes HTML
     paragraphs = "".join(f"<p>{escape(line)}</p>" for line in feedback.splitlines() if line.strip())
     label = ReviewDecision(decision).label
-    return f"<p><strong>Review: {score}/{MAX_SCORE} | {label}</strong></p>{paragraphs}"
+    if is_check:
+        title = f"Changes checked: {label} | Score stays {score}/{MAX_SCORE}"
+    else:
+        title = f"Review: {score}/{MAX_SCORE} | {label}"
+    return f"<p><strong>{title}</strong></p>{paragraphs}"
 
 
 def _add_comment(issue, actor, comment_html, slug, origin):
@@ -229,10 +234,14 @@ def _add_comment(issue, actor, comment_html, slug, origin):
 
 
 def submit_review(*, slug, project_id, issue_id, reviewer, score, decision, feedback, origin=None):
-    """Save the review, its comment and the new state together, or none of them."""
+    """
+    Save the review, its comment and the new state together, or none of them. Without a `score`, the reviewer only
+    checked the changes in work that was approved before, and its score stays.
+    """
     states = get_review_states(project_id)
     min_score = read_review_settings(project_id).min_approval_score
-    if decision == ReviewDecision.APPROVED and score < min_score:
+    is_check = score is None
+    if decision == ReviewDecision.APPROVED and not is_check and score < min_score:
         raise ReviewError("score_too_low", f"A draft needs a score of at least {min_score} to be approved", 400)
     next_state = states.ready_to_publish if decision == ReviewDecision.APPROVED else states.changes_requested
 
@@ -240,9 +249,13 @@ def submit_review(*, slug, project_id, issue_id, reviewer, score, decision, feed
         issue = _lock_issue(slug, project_id, issue_id)
         if issue.state_id != states.in_review.id:
             raise ReviewError("not_in_review", "This work item is no longer in review", 409)
+        if is_check:
+            score = get_kept_score(ContentReview.objects.filter(issue=issue).order_by("-created_at"))
+            if score is None:
+                raise ReviewError("needs_score", "This work was not approved before, so it needs a score", 400)
 
         drafts = collect_drafts([issue.id], project_id, viewer_id=reviewer.id)[issue.id]["drafts"]
-        comment = _add_comment(issue, reviewer, _comment_html(score, decision, feedback), slug, origin)
+        comment = _add_comment(issue, reviewer, _comment_html(score, decision, feedback, is_check), slug, origin)
         review = ContentReview.objects.create(
             project_id=issue.project_id,
             workspace_id=issue.workspace_id,
@@ -250,6 +263,7 @@ def submit_review(*, slug, project_id, issue_id, reviewer, score, decision, feed
             reviewer=reviewer,
             comment=comment,
             score=score,
+            is_check=is_check,
             decision=decision,
             feedback=feedback,
         )

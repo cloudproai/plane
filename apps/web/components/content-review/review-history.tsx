@@ -24,7 +24,7 @@ import { useProject } from "@/hooks/store/use-project";
 import type { TReviewHistoryPage } from "@/services/content-review.service";
 import { ContentReviewService } from "@/services/content-review.service";
 // local imports
-import { ReviewDecisionBadge } from "./past-review";
+import { ReviewDecisionBadge, ReviewScore } from "./past-review";
 import { ReviewPerson } from "./review-person";
 
 const contentReviewService = new ContentReviewService();
@@ -192,7 +192,7 @@ export const ReviewHistory = observer(function ReviewHistory(props: Props) {
             {reviews.map((review) => (
               <li key={review.id} className="space-y-2 p-4">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <span className="text-body-xs-semibold text-primary tabular-nums">{review.score}/10</span>
+                  <ReviewScore review={review} />
                   <ReviewDecisionBadge decision={review.decision} />
                   <AnchorButton
                     variant="secondary"
@@ -228,7 +228,7 @@ export const ReviewHistory = observer(function ReviewHistory(props: Props) {
                       <ReviewPerson userId={review.reviewer_id} />
                     </dd>
                   </div>
-                  <div>{t("content_review.round", { number: review.round })}</div>
+                  {!review.is_check && <div>{t("content_review.round", { number: review.round })}</div>}
                   <div>{renderFormattedDate(review.created_at)}</div>
                 </dl>
               </li>

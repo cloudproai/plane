@@ -33,22 +33,28 @@ type Props = {
   onChange: (value: TReviewFormValue) => void;
   /** Called when the work item has left the queue: reviewed here, or by someone else in the meantime. */
   onDone: () => void;
+  /** Loads the queue again. */
+  onRefresh: () => void;
   projectId: string;
   value: TReviewFormValue;
   workspaceSlug: string;
 };
 
 export const ReviewForm = observer(function ReviewForm(props: Props) {
-  const { item, onChange, onDone, projectId, value, workspaceSlug } = props;
+  const { item, onChange, onDone, onRefresh, projectId, value, workspaceSlug } = props;
   // states
   const [submitting, setSubmitting] = useState<TReviewDecision | undefined>(undefined);
   const [errors, setErrors] = useState<{ score?: string; feedback?: string }>({});
+  // such as when the writer replaced the whole post
+  const [wantsNewScore, setWantsNewScore] = useState(value.score !== undefined);
   // hooks
   const { t } = useTranslation();
   const { settings, mutate: refreshSettings } = useReviewSettings(workspaceSlug, projectId);
   // derived values
   const minApprovalScore = settings?.min_approval_score ?? 0;
-  const isBelowApprovalScore = value.score !== undefined && value.score < minApprovalScore;
+  // the same piece is not scored twice: after an approval, only the changes need a look
+  const isCheck = item.kept_score !== null && !wantsNewScore;
+  const isBelowApprovalScore = !isCheck && value.score !== undefined && value.score < minApprovalScore;
 
   const handleChange = (change: Partial<TReviewFormValue>) => {
     setErrors({});
@@ -56,9 +62,9 @@ export const ReviewForm = observer(function ReviewForm(props: Props) {
   };
 
   const handleSubmit = async (decision: TReviewDecision) => {
-    const { score } = value;
+    const score = isCheck ? undefined : value.score;
     const feedback = value.feedback.trim();
-    if (score === undefined) return setErrors({ score: t("content_review.needs_score") });
+    if (!isCheck && score === undefined) return setErrors({ score: t("content_review.needs_score") });
     if (decision === "changes_requested" && !feedback)
       return setErrors({ feedback: t("content_review.needs_feedback") });
 
@@ -80,12 +86,16 @@ export const ReviewForm = observer(function ReviewForm(props: Props) {
       const hasLeftQueue = code === "not_in_review" || code === "not_found";
       const isNoReviewer = code === "not_a_reviewer";
       const isScoreTooLow = code === "score_too_low";
+      // someone gave it a new score in the meantime, so there is none to keep
+      const isScoreNeeded = code === "needs_score";
       let message = "content_review.toast.error";
       if (hasLeftQueue) message = "content_review.toast.not_in_review";
       if (isNoReviewer) message = "content_review.toast.not_a_reviewer";
       if (isScoreTooLow) message = "content_review.toast.score_too_low";
+      if (isScoreNeeded) message = "content_review.needs_score";
       setToast({ type: "error", title: t("common.error.label"), message: t(message) });
       if (hasLeftQueue) onDone();
+      if (isScoreNeeded) onRefresh();
       // an admin changed the settings in the meantime
       if (isNoReviewer || isScoreTooLow) refreshSettings();
     } finally {
@@ -95,37 +105,66 @@ export const ReviewForm = observer(function ReviewForm(props: Props) {
 
   return (
     <form className="space-y-3" onSubmit={(e) => e.preventDefault()}>
-      <fieldset disabled={!!submitting}>
+      {isCheck ? (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <legend className="float-left text-body-xs-medium text-primary">{t("content_review.score")}</legend>
-          <div className="flex flex-wrap gap-1">
-            {SCORES.map((score) => (
-              <label
-                key={score}
-                className="relative grid size-8 cursor-pointer place-items-center rounded-md border border-subtle-1 text-body-xs-medium text-secondary tabular-nums hover:bg-layer-transparent-hover has-checked:border-transparent has-checked:bg-accent-primary has-checked:text-on-color has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent-strong"
-              >
-                <input
-                  type="radio"
-                  name={`content-review-score-${item.id}`}
-                  className="sr-only"
-                  value={score}
-                  checked={value.score === score}
-                  onChange={() => handleChange({ score })}
-                />
-                {score}
-              </label>
-            ))}
-          </div>
-          <p
-            role={errors.score ? "alert" : undefined}
-            className={
-              errors.score ? "text-caption-md-regular text-danger-primary" : "text-caption-md-regular text-tertiary"
-            }
-          >
-            {errors.score ?? t("content_review.score_hint", { min: minApprovalScore })}
+          <p className="text-body-xs-medium text-primary">
+            {t("content_review.check.title", { score: item.kept_score })}
           </p>
+          <p className="text-caption-md-regular text-tertiary">{t("content_review.check.hint")}</p>
+          <Button
+            variant="secondary"
+            size="sm"
+            stretch="auto"
+            label={t("content_review.check.new_score")}
+            onClick={() => setWantsNewScore(true)}
+            disabled={!!submitting}
+          />
         </div>
-      </fieldset>
+      ) : (
+        <fieldset disabled={!!submitting}>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <legend className="float-left text-body-xs-medium text-primary">{t("content_review.score")}</legend>
+            <div className="flex flex-wrap gap-1">
+              {SCORES.map((score) => (
+                <label
+                  key={score}
+                  className="relative grid size-8 cursor-pointer place-items-center rounded-md border border-subtle-1 text-body-xs-medium text-secondary tabular-nums hover:bg-layer-transparent-hover has-checked:border-transparent has-checked:bg-accent-primary has-checked:text-on-color has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent-strong"
+                >
+                  <input
+                    type="radio"
+                    name={`content-review-score-${item.id}`}
+                    className="sr-only"
+                    value={score}
+                    checked={value.score === score}
+                    onChange={() => handleChange({ score })}
+                  />
+                  {score}
+                </label>
+              ))}
+            </div>
+            <p
+              role={errors.score ? "alert" : undefined}
+              className={
+                errors.score ? "text-caption-md-regular text-danger-primary" : "text-caption-md-regular text-tertiary"
+              }
+            >
+              {errors.score ?? t("content_review.score_hint", { min: minApprovalScore })}
+            </p>
+            {item.kept_score !== null && (
+              <Button
+                variant="secondary"
+                size="sm"
+                stretch="auto"
+                label={t("content_review.check.keep_score", { score: item.kept_score })}
+                onClick={() => {
+                  handleChange({ score: undefined });
+                  setWantsNewScore(false);
+                }}
+              />
+            )}
+          </div>
+        </fieldset>
+      )}
       <TextAreaField
         size="lg"
         autoResize
@@ -135,7 +174,7 @@ export const ReviewForm = observer(function ReviewForm(props: Props) {
         onChange={(e) => handleChange({ feedback: e.target.value })}
         disabled={!!submitting}
         maxLength={10000}
-        placeholder={t("content_review.feedback_placeholder")}
+        placeholder={t(isCheck ? "content_review.check.feedback_placeholder" : "content_review.feedback_placeholder")}
         aria-label={t("content_review.feedback")}
         error={errors.feedback}
       />
@@ -145,7 +184,7 @@ export const ReviewForm = observer(function ReviewForm(props: Props) {
           variant="primary"
           size="md"
           stretch="auto"
-          label={t("content_review.approve")}
+          label={t(isCheck ? "content_review.check.approve" : "content_review.approve")}
           onClick={() => handleSubmit("approved")}
           loading={submitting === "approved"}
           disabled={isBelowApprovalScore || submitting === "changes_requested"}

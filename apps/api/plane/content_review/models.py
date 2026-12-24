@@ -36,6 +36,9 @@ class ContentReview(ProjectBaseModel):
         "db.IssueComment", on_delete=models.SET_NULL, null=True, blank=True, related_name="content_reviews"
     )
     score = models.PositiveSmallIntegerField()
+    # Work that was approved came back, and the reviewer only checked what changed. `score` is still the one of the
+    # approval, so it does not count again.
+    is_check = models.BooleanField(default=False)
     decision = models.CharField(max_length=20, choices=ReviewDecision.choices)
     feedback = models.TextField(blank=True)
 

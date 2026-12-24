@@ -21,6 +21,8 @@ export type TContentReview = {
   writer_ids: string[];
   page_ids: string[];
   score: number;
+  /** The reviewer only checked changes in approved work. The score is still the one of the approval. */
+  is_check: boolean;
   decision: TReviewDecision;
   feedback: string;
   /** 1 for a work item's first review, 2 for the next one, and so on. */
@@ -45,6 +47,8 @@ export type TReviewQueueItem = {
   external_links: { url: string; title: string }[];
   writer_ids: string[];
   past_reviews: TContentReview[];
+  /** Set when the work was approved before. Then only its changes need a look, and it keeps this score. */
+  kept_score: number | null;
 };
 
 export type TReviewTotals = {
@@ -61,7 +65,8 @@ export type TReviewSummary = TReviewTotals & {
 };
 
 export type TReviewPayload = {
-  score: number;
+  /** Left out for a check of the changes in approved work, which keeps its score. */
+  score?: number;
   decision: TReviewDecision;
   feedback: string;
 };

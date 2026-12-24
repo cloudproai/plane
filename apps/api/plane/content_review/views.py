@@ -7,7 +7,7 @@ from collections import defaultdict
 
 # Django imports
 from django.db.models import Avg, Count, F, OuterRef, Q, Subquery, Window
-from django.db.models.functions import Coalesce, RowNumber
+from django.db.models.functions import Coalesce
 
 # Third party imports
 from rest_framework import status
@@ -19,6 +19,7 @@ from plane.app.views.base import BaseAPIView
 from plane.db.models import Issue, IssueActivity, IssueAssignee
 from plane.utils.host import base_host
 
+from .approvals import get_kept_score
 from .drafts import collect_drafts
 from .models import ContentReview, ReviewDecision
 from .serializers import ContentReviewSerializer, ContentReviewSettingsSerializer, ContentReviewSubmitSerializer
@@ -49,7 +50,9 @@ class ContentReviewBaseEndpoint(BaseAPIView):
             workspace__slug=slug, project_id=project_id, issue__deleted_at__isnull=True
         ).annotate(
             # 1 for a work item's first review, 2 for the review after its first round of changes, and so on
-            round=Window(RowNumber(), partition_by=[F("issue_id")], order_by=F("created_at").asc())
+            round=Window(
+                Count("id", filter=Q(is_check=False)), partition_by=[F("issue_id")], order_by=F("created_at").asc()
+            )
         )
 
 
@@ -120,8 +123,9 @@ class ContentReviewQueueEndpoint(ContentReviewBaseEndpoint):
             .filter(issue_id__in=issue_ids)
             .select_related("issue")
             .prefetch_related("writers", "pages")
+            .order_by("-created_at")
         ):
-            past_reviews[review.issue_id].append(ContentReviewSerializer(review).data)
+            past_reviews[review.issue_id].append(review)
 
         return Response(
             [
@@ -129,7 +133,9 @@ class ContentReviewQueueEndpoint(ContentReviewBaseEndpoint):
                     **issue,
                     **links[issue["id"]],
                     "writer_ids": writer_ids[issue["id"]],
-                    "past_reviews": past_reviews[issue["id"]],
+                    "past_reviews": ContentReviewSerializer(past_reviews[issue["id"]], many=True).data,
+                    # Set when the work was approved before, so that only its changes need a look
+                    "kept_score": get_kept_score(past_reviews[issue["id"]]),
                 }
                 for issue in issues
             ],
@@ -160,7 +166,7 @@ class ContentReviewSummaryEndpoint(ContentReviewBaseEndpoint):
     def get(self, request, slug, project_id):
         self.require_view_access(request, project_id)
         reviews = ContentReview.objects.filter(
-            workspace__slug=slug, project_id=project_id, issue__deleted_at__isnull=True
+            workspace__slug=slug, project_id=project_id, issue__deleted_at__isnull=True, is_check=False
         )
         totals = {
             "reviews": Count("id"),
@@ -236,7 +242,9 @@ class ContentReviewSubmitEndpoint(ContentReviewBaseEndpoint):
             origin=base_host(request=request, is_app=True),
             **serializer.validated_data,
         )
-        review.round = ContentReview.objects.filter(issue=review.issue, created_at__lte=review.created_at).count()
+        review.round = ContentReview.objects.filter(
+            issue=review.issue, created_at__lte=review.created_at, is_check=False
+        ).count()
         return Response(
             {
                 **ContentReviewSerializer(review).data,
