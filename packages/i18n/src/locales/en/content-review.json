@@ -29,6 +29,16 @@
     "feedback_placeholder": "What works well, and what should change?",
     "approve": "Approve",
     "request_changes": "Request changes",
+    "check": {
+      "label": "Check changes",
+      "title": "Already approved with {score}/10",
+      "hint": "The score stays. Only check what changed since then.",
+      "approve": "Approve changes",
+      "new_score": "Give a new score",
+      "keep_score": "Keep {score}/10",
+      "feedback_placeholder": "Write here if something still has to change",
+      "done": "Changes checked"
+    },
     "reviewers_only": "Only the reviewers chosen in Settings can score drafts.",
     "needs_approval": {
       "title": "Needs approval",

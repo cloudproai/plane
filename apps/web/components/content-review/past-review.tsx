@@ -10,7 +10,7 @@ import { Badge } from "@makeplane/propel/components/badge";
 import { useTranslation } from "@plane/i18n";
 import { renderFormattedDate } from "@plane/utils";
 // services
-import type { TContentReview, TReviewDecision } from "@/services/content-review.service";
+import type { TContentReview, TReviewDecision, TReviewQueueItem } from "@/services/content-review.service";
 // local imports
 import { ReviewPerson } from "./review-person";
 
@@ -32,6 +32,42 @@ export function ReviewDecisionBadge(props: TDecisionBadgeProps) {
   );
 }
 
+type TReviewScoreProps = {
+  review: TContentReview;
+};
+
+/** The score, or that it stayed the same because only changes were checked. */
+export function ReviewScore(props: TReviewScoreProps) {
+  const { review } = props;
+  // hooks
+  const { t } = useTranslation();
+
+  return (
+    <span className="text-body-xs-semibold text-primary tabular-nums">
+      {review.is_check ? t("content_review.check.done") : `${review.score}/10`}
+    </span>
+  );
+}
+
+type TReviewStepProps = {
+  item: TReviewQueueItem;
+};
+
+/** Which look this is: a check of changes, or the second or a later review. Nothing for the first review. */
+export function ReviewStep(props: TReviewStepProps) {
+  const { item } = props;
+  // hooks
+  const { t } = useTranslation();
+
+  if (item.past_reviews.length === 0) return null;
+  const round = item.past_reviews.filter((review) => !review.is_check).length + 1;
+  return (
+    <span className="text-tertiary">
+      {item.kept_score === null ? t("content_review.round", { number: round }) : t("content_review.check.label")}
+    </span>
+  );
+}
+
 type Props = {
   review: TContentReview;
 };
@@ -45,10 +81,10 @@ export const PastReview = observer(function PastReview(props: Props) {
   return (
     <li className="space-y-1.5 rounded-md border border-subtle p-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption-md-regular text-secondary">
-        <span className="text-body-xs-medium text-primary tabular-nums">{review.score}/10</span>
+        <ReviewScore review={review} />
         <ReviewDecisionBadge decision={review.decision} />
         <ReviewPerson userId={review.reviewer_id} />
-        <span>{t("content_review.round", { number: review.round })}</span>
+        {!review.is_check && <span>{t("content_review.round", { number: review.round })}</span>}
         <span>{renderFormattedDate(review.created_at)}</span>
       </div>
       {review.feedback && (

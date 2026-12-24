@@ -4,7 +4,7 @@
 # A merge conflict here means another PR added a migration to the same app first:
 # merge preview, delete your migration, and run makemigrations again.
 
-content_review: 0004_review_settings_rules
+content_review: 0005_check_of_changes
 
 db: 0127_clear_workspace_invitation_message
 

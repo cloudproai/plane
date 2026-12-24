@@ -10,7 +10,8 @@ from .models import MAX_SCORE, MIN_SCORE, ContentReview, ReviewDecision
 
 
 class ContentReviewSubmitSerializer(serializers.Serializer):
-    score = serializers.IntegerField(min_value=MIN_SCORE, max_value=MAX_SCORE)
+    # Left out when only the changes in approved work were checked
+    score = serializers.IntegerField(min_value=MIN_SCORE, max_value=MAX_SCORE, required=False, default=None)
     decision = serializers.ChoiceField(choices=ReviewDecision.choices)
     feedback = serializers.CharField(required=False, allow_blank=True, default="", max_length=10000)
 
@@ -53,6 +54,7 @@ class ContentReviewSerializer(serializers.ModelSerializer):
             "writer_ids",
             "page_ids",
             "score",
+            "is_check",
             "decision",
             "feedback",
             "round",
