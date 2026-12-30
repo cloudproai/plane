@@ -764,6 +764,16 @@ describe("PDF Rendering Integration", () => {
       expect(text).toContain("[Image");
     });
 
+    it("shows the name of a video, and never fetches it", async () => {
+      const { requests, text } = await renderCountingRequests((src) => ({
+        type: "doc",
+        content: [{ type: "videoComponent", attrs: { src, name: "demo.mp4" } }],
+      }));
+
+      expect(requests).toBe(0);
+      expect(text).toContain("[Video: demo.mp4]");
+    });
+
     it.each(["image", "imageComponent"])("never follows a URL inside an inline SVG on a %s node", async (type) => {
       const { requests, text } = await renderCountingRequests((url) => {
         const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><image href="${url}" src="${url}" width="100" height="100"/></svg>`;

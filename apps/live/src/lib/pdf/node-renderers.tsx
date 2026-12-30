@@ -340,6 +340,17 @@ export const nodeRenderers: NodeRendererRegistry = {
     );
   },
 
+  // A PDF cannot play a video, so it only shows the name
+  videoComponent: (node: TipTapNode, _children: ReactElement[], ctx: PDFRenderContext): ReactElement => {
+    const name = node.attrs?.name as string | undefined;
+    if (ctx.metadata?.noAssets || !node.attrs?.src) return <View key={ctx.getKey()} />;
+    return (
+      <View key={ctx.getKey()} style={pdfStyles.imagePlaceholder}>
+        <Text style={pdfStyles.imagePlaceholderText}>[Video{name ? `: ${name}` : ""}]</Text>
+      </View>
+    );
+  },
+
   calloutComponent: (node: TipTapNode, children: ReactElement[], ctx: PDFRenderContext): ReactElement => {
     const backgroundKey = (node.attrs?.["data-background"] as string) || "gray";
     const backgroundColor =

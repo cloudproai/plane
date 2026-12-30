@@ -5,13 +5,13 @@
  */
 
 // plane imports
-import { CORE_EXTENSIONS } from "@plane/utils";
+import { ADDITIONAL_EXTENSIONS, CORE_EXTENSIONS } from "@plane/utils";
 // plane editor imports
 import type { ExtensionFileSetStorageKey } from "@/types/storage";
 
 export type NodeFileMapType = Partial<
   Record<
-    CORE_EXTENSIONS.IMAGE | CORE_EXTENSIONS.CUSTOM_IMAGE,
+    CORE_EXTENSIONS.IMAGE | CORE_EXTENSIONS.CUSTOM_IMAGE | ADDITIONAL_EXTENSIONS.VIDEO,
     {
       fileSetName: ExtensionFileSetStorageKey;
     }
@@ -23,6 +23,9 @@ export const NODE_FILE_MAP: NodeFileMapType = {
     fileSetName: "deletedImageSet",
   },
   [CORE_EXTENSIONS.CUSTOM_IMAGE]: {
+    fileSetName: "deletedImageSet",
+  },
+  [ADDITIONAL_EXTENSIONS.VIDEO]: {
     fileSetName: "deletedImageSet",
   },
 };

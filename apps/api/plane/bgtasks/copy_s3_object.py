@@ -143,11 +143,12 @@ def copy_s3_objects_of_description_and_assets(entity_name, entity_identifier, pr
             raise ValueError(f"Unsupported entity_name: {entity_name}")
 
         entity = model_class.objects.get(id=entity_identifier)
-        asset_ids = extract_asset_ids(entity.description_html, "image-component")
+        tags = ["image-component", "video-component"]
+        asset_ids = extract_asset_ids(entity.description_html, tags)
 
         duplicated_assets = copy_assets(entity, entity_identifier, project_id, asset_ids, user_id)
 
-        updated_html = update_description(entity, duplicated_assets, "image-component")
+        updated_html = update_description(entity, duplicated_assets, tags)
 
         external_data = sync_with_external_service(entity_name, updated_html)
 

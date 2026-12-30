@@ -5,5 +5,7 @@
  */
 
 import type { Extensions } from "@tiptap/core";
+// extensions
+import { VideoExtensionConfig } from "@/extensions/video/extension-config";
 
-export const CoreEditorAdditionalExtensionsWithoutProps: Extensions = [];
+export const CoreEditorAdditionalExtensionsWithoutProps: Extensions = [VideoExtensionConfig];

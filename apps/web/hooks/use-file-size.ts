@@ -11,6 +11,8 @@ import { useInstance } from "@/hooks/store/use-instance";
 
 type TReturnProps = {
   maxFileSize: number;
+  /** For videos in descriptions, comments and pages */
+  maxVideoFileSize: number | undefined;
 };
 
 export const useFileSize = (): TReturnProps => {
@@ -19,5 +21,6 @@ export const useFileSize = (): TReturnProps => {
 
   return {
     maxFileSize: config?.file_size_limit ?? MAX_FILE_SIZE,
+    maxVideoFileSize: config?.video_size_limit,
   };
 };

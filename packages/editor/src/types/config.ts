@@ -22,6 +22,8 @@ export type TFileHandler = {
      * @example enter 5242880(5 * 1024 * 1024) for 5MB
      */
     maxFileSize: number;
+    /** The same for videos. Without it, people cannot add videos. */
+    maxVideoFileSize?: number;
   };
 } & TExtendedFileHandler;
 

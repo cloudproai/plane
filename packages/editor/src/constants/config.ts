@@ -16,6 +16,9 @@ export const DEFAULT_DISPLAY_CONFIG: TDisplayConfig = {
 
 export const ACCEPTED_IMAGE_MIME_TYPES = ["image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif"];
 
+// the kinds that browsers can play: MP4, MOV and WebM
+export const ACCEPTED_VIDEO_MIME_TYPES = ["video/mp4", "video/x-m4v", "video/quicktime", "video/webm"];
+
 export const ACCEPTED_ATTACHMENT_MIME_TYPES = [
   "image/jpeg",
   "image/png",

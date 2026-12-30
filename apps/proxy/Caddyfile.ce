@@ -1,5 +1,12 @@
 (plane_proxy) {
-	request_body {
+	# Uploads go straight to the storage, which checks the size that the API allowed for each file. The videos of
+	# LinkedIn posts have up to 500 MiB, so FILE_SIZE_LIMIT is only for everything else.
+	@storage path /{$BUCKET_NAME} /{$BUCKET_NAME}/*
+	request_body @storage {
+		max_size 550MB
+	}
+	@not_storage not path /{$BUCKET_NAME} /{$BUCKET_NAME}/*
+	request_body @not_storage {
 		max_size {$FILE_SIZE_LIMIT}
 	}
 

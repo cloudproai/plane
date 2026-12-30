@@ -5,3 +5,5 @@
  */
 
 export type TInstanceImageConfigurationKeys = "UNSPLASH_ACCESS_KEY";
+
+export type TInstanceVideoConfigurationKeys = "VIDEO_SIZE_LIMIT_MB";

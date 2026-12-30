@@ -29,7 +29,11 @@ type Props = {
   editorRef: EditorRefApi | null;
 };
 
-const toolbarItems = TOOLBAR_ITEMS.lite;
+const toolbarItems = {
+  ...TOOLBAR_ITEMS.lite,
+  // Visitors cannot upload videos
+  complex: TOOLBAR_ITEMS.lite.complex.filter((item) => item.itemKey !== "video"),
+} as typeof TOOLBAR_ITEMS.lite;
 
 // keep focus (and the current selection) inside the editor when a toolbar control is pressed, so
 // formatting commands don't run against a lost selection

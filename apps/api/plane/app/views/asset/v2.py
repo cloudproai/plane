@@ -35,10 +35,32 @@ from plane.db.models import (
 from plane.settings.storage import S3Storage
 from plane.app.permissions import allow_permission, ROLE
 from plane.app.permissions.base import issue_hidden_from_guest_user
+from plane.license.utils.instance_value import get_video_size_limit
 from plane.utils.cache import invalidate_cache_directly
 from plane.utils.path_validator import sanitize_filename
 from plane.bgtasks.storage_metadata_task import get_asset_object_metadata
 from plane.throttles.asset import AssetRateThrottle, AssetUserRateThrottle
+
+
+IMAGE_MIME_TYPES = ["image/jpeg", "image/png", "image/webp", "image/jpg", "image/gif"]
+# MP4, MOV and WebM: the kinds that browsers can play
+VIDEO_MIME_TYPES = ["video/mp4", "video/x-m4v", "video/quicktime", "video/webm"]
+# The texts of the editor, which can have videos in them
+EDITOR_ENTITY_TYPES = [
+    FileAsset.EntityTypeContext.ISSUE_DESCRIPTION,
+    FileAsset.EntityTypeContext.DRAFT_ISSUE_DESCRIPTION,
+    FileAsset.EntityTypeContext.COMMENT_DESCRIPTION,
+    FileAsset.EntityTypeContext.PAGE_DESCRIPTION,
+]
+
+
+def get_max_upload_size(entity_type, file_type):
+    """How large, in bytes, a file of this type may be. None if the type is not allowed."""
+    if file_type in IMAGE_MIME_TYPES:
+        return settings.FILE_SIZE_LIMIT
+    if file_type in VIDEO_MIME_TYPES and entity_type in EDITOR_ENTITY_TYPES:
+        return get_video_size_limit()
+    return None
 
 
 def get_owning_project_ids(asset):
@@ -484,14 +506,8 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
                 )
 
         # Check if the file type is allowed
-        allowed_types = [
-            "image/jpeg",
-            "image/png",
-            "image/webp",
-            "image/jpg",
-            "image/gif",
-        ]
-        if type not in allowed_types:
+        max_size = get_max_upload_size(entity_type, type)
+        if max_size is None:
             return Response(
                 {
                     "error": "Invalid file type. Only JPEG, PNG, WebP, JPG and GIF files are allowed.",
@@ -501,7 +517,7 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
             )
 
         # Get the size limit
-        size_limit = min(settings.FILE_SIZE_LIMIT, size)
+        size_limit = min(max_size, size)
 
         # Get the workspace
         workspace = Workspace.objects.get(slug=slug)
@@ -743,14 +759,8 @@ class ProjectAssetEndpoint(BaseAPIView):
             )
 
         # Check if the file type is allowed
-        allowed_types = [
-            "image/jpeg",
-            "image/png",
-            "image/webp",
-            "image/jpg",
-            "image/gif",
-        ]
-        if type not in allowed_types:
+        max_size = get_max_upload_size(entity_type, type)
+        if max_size is None:
             return Response(
                 {
                     "error": "Invalid file type. Only JPEG, PNG, WebP, JPG and GIF files are allowed.",
@@ -760,7 +770,7 @@ class ProjectAssetEndpoint(BaseAPIView):
             )
 
         # Get the size limit
-        size_limit = min(settings.FILE_SIZE_LIMIT, size)
+        size_limit = min(max_size, size)
 
         # Get the workspace
         workspace = Workspace.objects.get(slug=slug)

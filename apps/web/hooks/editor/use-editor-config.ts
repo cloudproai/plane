@@ -29,7 +29,7 @@ export const useEditorConfig = () => {
   // store hooks
   const { assetsUploadPercentage } = useEditorAsset();
   // file size
-  const { maxFileSize } = useFileSize();
+  const { maxFileSize, maxVideoFileSize } = useFileSize();
   const { getExtendedEditorFileHandlers } = useExtendedEditorConfig();
 
   const getEditorFileHandlers = useCallback(
@@ -96,11 +96,12 @@ export const useEditorConfig = () => {
         duplicate: duplicateFile,
         validation: {
           maxFileSize,
+          maxVideoFileSize,
         },
         ...getExtendedEditorFileHandlers({ projectId, workspaceSlug }),
       };
     },
-    [assetsUploadPercentage, getExtendedEditorFileHandlers, maxFileSize]
+    [assetsUploadPercentage, getExtendedEditorFileHandlers, maxFileSize, maxVideoFileSize]
   );
 
   return {

@@ -117,4 +117,6 @@ export enum CORE_EXTENSIONS {
   EMOJI = "emoji",
 }
 
-export enum ADDITIONAL_EXTENSIONS {}
+export enum ADDITIONAL_EXTENSIONS {
+  VIDEO = "videoComponent",
+}

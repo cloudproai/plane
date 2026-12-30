@@ -121,6 +121,13 @@ export const useParseEditorContent = (args: TArgs) => {
           component.replaceWith(img);
         });
       }
+      // a video cannot be exported, so only its name is left
+      doc.querySelectorAll("video-component").forEach((component) => {
+        const text = doc.createElement("p");
+        text.textContent = `[Video: ${component.getAttribute("name") ?? ""}]`;
+        if (noAssets) component.remove();
+        else component.replaceWith(text);
+      });
       // convert all images to base64
       const imgElements = doc.querySelectorAll("img");
       await Promise.all(
@@ -222,8 +229,8 @@ export const useParseEditorContent = (args: TArgs) => {
       const parser = new DOMParser();
       const doc = parser.parseFromString(htmlContent, "text/html");
       const filesMetaData: TCustomComponentsMetaData["file_assets"] = [];
-      // process image components
-      const imageComponents = doc.querySelectorAll("image-component");
+      // process image and video components
+      const imageComponents = doc.querySelectorAll("image-component, video-component");
       imageComponents.forEach((element) => {
         const src = element.getAttribute("src");
         if (src) {
