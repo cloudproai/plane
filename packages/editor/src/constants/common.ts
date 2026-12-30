@@ -27,6 +27,7 @@ import {
   TextOutline,
   ToDoOutline,
   UnderlineOutline,
+  VideoOutline,
 } from "@makeplane/propel/icons";
 import { MonospaceIcon, SansSerifIcon, SerifIcon } from "@plane/blocks/icons";
 import type { TCommandExtraProps, TEditorCommands, TEditorFontStyle } from "@/types";
@@ -161,9 +162,10 @@ export const USER_ACTION_ITEMS: ToolbarMenuItem<"quote" | "code">[] = [
   { itemKey: "code", renderKey: "code", name: "Code", icon: CodeOutline, editors: ["lite", "document"] },
 ];
 
-export const COMPLEX_ITEMS: ToolbarMenuItem<"table" | "image">[] = [
+export const COMPLEX_ITEMS: ToolbarMenuItem<"table" | "image" | "video">[] = [
   { itemKey: "table", renderKey: "table", name: "Table", icon: TableEditorOutline, editors: ["document"] },
   { itemKey: "image", renderKey: "image", name: "Image", icon: ImageOutline, editors: ["lite", "document"] },
+  { itemKey: "video", renderKey: "video", name: "Video", icon: VideoOutline, editors: ["lite", "document"] },
 ];
 
 export const IMAGE_ITEM = COMPLEX_ITEMS.find((item): item is ToolbarMenuItem<"image"> => item.itemKey === "image")!;

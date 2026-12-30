@@ -39,6 +39,22 @@ def get_configuration_value(keys):
     return tuple(environment_list)
 
 
+# The proxy stops uploads above 550 MB
+MAX_VIDEO_SIZE_LIMIT_MB = 500
+
+
+def get_video_size_limit():
+    """The largest video, in bytes, that people can add to a description, a comment or a page."""
+    (value,) = get_configuration_value(
+        [{"key": "VIDEO_SIZE_LIMIT_MB", "default": os.environ.get("VIDEO_SIZE_LIMIT_MB", "100")}]
+    )
+    try:
+        megabytes = int(value)
+    except (TypeError, ValueError):
+        megabytes = 100
+    return min(max(megabytes, 1), MAX_VIDEO_SIZE_LIMIT_MB) * 1024 * 1024
+
+
 def get_email_configuration():
     return get_configuration_value(
         [

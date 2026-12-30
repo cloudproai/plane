@@ -6,8 +6,15 @@
 
 // constants
 import type { CORE_EXTENSIONS } from "@/constants/extension";
+import type { ADDITIONAL_EXTENSIONS } from "@/constants/extensions";
 
-export type TAdditionalEditorAsset = never;
+export type TAdditionalEditorAsset = {
+  href: string;
+  id: string;
+  name: string;
+  src: string;
+  type: ADDITIONAL_EXTENSIONS.VIDEO;
+};
 
 export type TEditorImageAsset = {
   href: string;

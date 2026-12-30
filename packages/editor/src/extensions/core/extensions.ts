@@ -5,6 +5,8 @@
  */
 
 import type { Extensions } from "@tiptap/core";
+// extensions
+import { VideoExtension } from "@/extensions/video/extension";
 // types
 import type { IEditorProps } from "@/types";
 
@@ -14,6 +16,7 @@ export type TCoreAdditionalExtensionsProps = Pick<
 >;
 
 export const CoreEditorAdditionalExtensions = (props: TCoreAdditionalExtensionsProps): Extensions => {
-  const {} = props;
-  return [];
+  const { fileHandler } = props;
+  // Not left out when videos are disabled: that only stops new ones, and the others must stay in the content
+  return [VideoExtension(fileHandler)];
 };

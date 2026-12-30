@@ -23,6 +23,7 @@ import type { ISvgIcons } from "@plane/blocks/icons";
 import { cn } from "@plane/utils";
 // constants
 import { CORE_EXTENSIONS } from "@/constants/extension";
+import { ADDITIONAL_EXTENSIONS } from "@/constants/extensions";
 // types
 import type { IEditorProps } from "@/types";
 // components
@@ -166,7 +167,8 @@ export function BlockMenu(props: Props) {
       label: "Duplicate",
       isDisabled:
         editor.state.selection.content().content.firstChild?.type.name === CORE_EXTENSIONS.IMAGE ||
-        editor.isActive(CORE_EXTENSIONS.CUSTOM_IMAGE),
+        editor.isActive(CORE_EXTENSIONS.CUSTOM_IMAGE) ||
+        editor.isActive(ADDITIONAL_EXTENSIONS.VIDEO),
       onClick: (_e) => {
         try {
           const { state } = editor;

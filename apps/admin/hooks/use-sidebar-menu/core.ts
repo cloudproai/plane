@@ -51,8 +51,8 @@ export const coreSidebarMenuLinks: Record<TCoreSidebarMenuKey, TSidebarMenuItem>
   },
   image: {
     Icon: ImageOutline,
-    name: "Images in Plane",
-    description: "Allow third-party image libraries.",
+    name: "Images and videos",
+    description: "Set up image libraries and the video size.",
     href: `/image/`,
   },
 };

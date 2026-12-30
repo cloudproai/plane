@@ -28,10 +28,12 @@ import {
   TableOutline,
   TextOutline,
   UnderlineOutline,
+  VideoOutline,
 } from "@makeplane/propel/icons";
 import type { ComponentType, SVGProps } from "react";
 // constants
 import { CORE_EXTENSIONS } from "@/constants/extension";
+import { ADDITIONAL_EXTENSIONS } from "@/constants/extensions";
 // helpers
 import {
   insertHorizontalRule,
@@ -197,6 +199,14 @@ export const ImageItem = (editor: Editor): EditorMenuItem<"image"> => ({
   icon: ImageOutline,
 });
 
+export const VideoItem = (editor: Editor): EditorMenuItem<"video"> => ({
+  key: "video",
+  name: "Video",
+  isActive: () => editor?.isActive(ADDITIONAL_EXTENSIONS.VIDEO),
+  command: () => editor.chain().focus().insertVideo({ pos: editor.state.selection.from }).run(),
+  icon: VideoOutline,
+});
+
 export const HorizontalRuleItem = (editor: Editor): EditorMenuItem<"divider"> =>
   ({
     key: "divider",
@@ -276,6 +286,7 @@ export const getEditorMenuItems = (editor: Editor | null): EditorMenuItem<TEdito
     QuoteItem(editor),
     TableItem(editor),
     ImageItem(editor),
+    VideoItem(editor),
     HorizontalRuleItem(editor),
     LinkItem(editor),
     TextColorItem(editor),

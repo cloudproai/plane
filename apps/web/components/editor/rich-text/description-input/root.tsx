@@ -281,6 +281,7 @@ export const DescriptionInput = observer(function DescriptionInput(props: Props)
             try {
               const { asset_id } = await duplicateEditorAsset({
                 assetId,
+                entityId,
                 entityType: fileAssetType,
                 projectId,
                 workspaceSlug,

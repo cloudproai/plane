@@ -27,15 +27,18 @@ export type TEditorFlaggingHookReturnType = {
  */
 export const useEditorFlagging = (_anchor: string): TEditorFlaggingHookReturnType => ({
   document: {
-    disabled: [],
+    // Visitors can watch videos, but not upload them
+    disabled: ["video"],
     flagged: [],
   },
   liteText: {
-    disabled: [],
+    // Visitors can watch videos, but not upload them
+    disabled: ["video"],
     flagged: [],
   },
   richText: {
-    disabled: [],
+    // Visitors can watch videos, but not upload them
+    disabled: ["video"],
     flagged: [],
   },
 });

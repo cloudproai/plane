@@ -31,6 +31,7 @@ import {
 // constants
 import { COLORS_LIST } from "@/constants/common";
 import { CORE_EXTENSIONS } from "@/constants/extension";
+import { ADDITIONAL_EXTENSIONS } from "@/constants/extensions";
 // extensions
 import { isCellSelection } from "@/extensions/table/table/utilities/helpers";
 // types
@@ -129,6 +130,7 @@ export function EditorBubbleMenu(props: Props) {
       !editor.isEditable ||
       editor.isActive(CORE_EXTENSIONS.IMAGE) ||
       editor.isActive(CORE_EXTENSIONS.CUSTOM_IMAGE) ||
+      editor.isActive(ADDITIONAL_EXTENSIONS.VIDEO) ||
       isNodeSelection(selection) ||
       isCellSelection(selection) ||
       isSelectingRef.current

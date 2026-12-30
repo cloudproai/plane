@@ -250,6 +250,15 @@ unsplash_config_variables = [
     },
 ]
 
+video_config_variables = [
+    {
+        "key": "VIDEO_SIZE_LIMIT_MB",
+        "value": os.environ.get("VIDEO_SIZE_LIMIT_MB", "100"),
+        "category": "VIDEO",
+        "is_encrypted": False,
+    },
+]
+
 core_config_variables = [
     *authentication_config_variables,
     *workspace_management_config_variables,
@@ -260,4 +269,5 @@ core_config_variables = [
     *smtp_config_variables,
     *llm_config_variables,
     *unsplash_config_variables,
+    *video_config_variables,
 ]

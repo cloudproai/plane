@@ -10,6 +10,7 @@ import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 // constants
 import { CORE_EXTENSIONS } from "@/constants/extension";
+import { ADDITIONAL_EXTENSIONS } from "@/constants/extensions";
 // types
 import type { IEditorProps } from "@/types";
 
@@ -79,7 +80,8 @@ export const CustomPlaceholderExtension = (args: TArgs) => {
         editor.isActive(CORE_EXTENSIONS.TABLE) ||
         editor.isActive(CORE_EXTENSIONS.CODE_BLOCK) ||
         editor.isActive(CORE_EXTENSIONS.IMAGE) ||
-        editor.isActive(CORE_EXTENSIONS.CUSTOM_IMAGE);
+        editor.isActive(CORE_EXTENSIONS.CUSTOM_IMAGE) ||
+        editor.isActive(ADDITIONAL_EXTENSIONS.VIDEO);
 
       if (shouldHidePlaceholder) return "";
 

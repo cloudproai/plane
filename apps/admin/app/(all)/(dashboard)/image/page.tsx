@@ -15,6 +15,7 @@ import { useInstance } from "@/hooks/store";
 import type { Route } from "./+types/page";
 // local
 import { InstanceImageConfigForm } from "./form";
+import { InstanceVideoConfigForm } from "./video-form";
 
 const InstanceImagePage = observer(function InstanceImagePage(_props: Route.ComponentProps) {
   // store
@@ -25,12 +26,15 @@ const InstanceImagePage = observer(function InstanceImagePage(_props: Route.Comp
   return (
     <PageWrapper
       header={{
-        title: "Third-party image libraries",
-        description: "Let your users search and choose images from third-party libraries",
+        title: "Images and videos",
+        description: "Let your users choose images from third-party libraries, and decide how large videos can be",
       }}
     >
       {formattedConfig ? (
-        <InstanceImageConfigForm config={formattedConfig} />
+        <div className="space-y-12">
+          <InstanceImageConfigForm config={formattedConfig} />
+          <InstanceVideoConfigForm config={formattedConfig} />
+        </div>
       ) : (
         <Skeleton className="space-y-8">
           <Skeleton.Item height="50px" width="50%" />

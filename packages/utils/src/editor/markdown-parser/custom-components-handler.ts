@@ -26,6 +26,12 @@ export const parseCustomComponents = (args: TArgs): Record<string, Handle> => {
       if (!src || !fileAssetDetails) return createTextNode("");
       return createTextNode(`![${fileAssetDetails.name}](${fileAssetDetails.url})`);
     },
+    "video-component": (_state, node) => {
+      const properties = node.properties || {};
+      const fileAssetDetails = getFileAssetDetails(String(properties.src));
+      if (!fileAssetDetails) return createTextNode("");
+      return createTextNode(`[${String(properties.name ?? "Video")}](${fileAssetDetails.url})`);
+    },
     img: (_state, node) => {
       const properties = node.properties || {};
       const src = String(properties.src);

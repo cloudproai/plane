@@ -4,6 +4,8 @@
  * See the LICENSE file for details.
  */
 
-export enum ADDITIONAL_EXTENSIONS {}
+export enum ADDITIONAL_EXTENSIONS {
+  VIDEO = "videoComponent",
+}
 
-export const ADDITIONAL_BLOCK_NODE_TYPES = [];
+export const ADDITIONAL_BLOCK_NODE_TYPES = [ADDITIONAL_EXTENSIONS.VIDEO];

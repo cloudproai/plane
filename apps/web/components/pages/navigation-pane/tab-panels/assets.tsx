@@ -7,10 +7,10 @@
 import { useMemo } from "react";
 import { observer } from "mobx-react";
 import { useParams } from "next/navigation";
-import { DownloadOutline } from "@makeplane/propel/icons";
+import { DownloadOutline, VideoOutline } from "@makeplane/propel/icons";
 import { ScrollArea } from "@makeplane/propel/components/scroll-area";
 // plane imports
-import { CORE_EXTENSIONS } from "@plane/editor";
+import { ADDITIONAL_EXTENSIONS, CORE_EXTENSIONS } from "@plane/editor";
 import type { TEditorAsset } from "@plane/editor";
 import { useTranslation } from "@plane/i18n";
 import { getEditorAssetDownloadSrc, getEditorAssetSrc } from "@plane/utils";
@@ -67,19 +67,27 @@ const AssetItem = observer(function AssetItem(props: AssetItemProps) {
     }
   }, [asset.src, project_ids, workspaceSlug]);
 
-  if ([CORE_EXTENSIONS.IMAGE, CORE_EXTENSIONS.CUSTOM_IMAGE].includes(asset.type as CORE_EXTENSIONS))
+  const isVideo = asset.type === ADDITIONAL_EXTENSIONS.VIDEO;
+
+  if (isVideo || [CORE_EXTENSIONS.IMAGE, CORE_EXTENSIONS.CUSTOM_IMAGE].includes(asset.type as CORE_EXTENSIONS))
     return (
       <div className="group/asset-item relative flex h-12 items-center gap-2 overflow-hidden rounded-sm border border-subtle pr-2 transition-colors hover:bg-layer-1">
         <a
           href={asset.href}
           className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-accent-strong focus-visible:ring-inset"
         >
-          <div
-            className="h-full w-11 shrink-0 border-r border-subtle bg-cover bg-center bg-no-repeat"
-            style={{
-              backgroundImage: `url('${assetSrc}')`,
-            }}
-          />
+          {isVideo ? (
+            <div className="grid h-full w-11 shrink-0 place-items-center border-r border-subtle text-tertiary">
+              <VideoOutline className="size-4" />
+            </div>
+          ) : (
+            <div
+              className="h-full w-11 shrink-0 border-r border-subtle bg-cover bg-center bg-no-repeat"
+              style={{
+                backgroundImage: `url('${assetSrc}')`,
+              }}
+            />
+          )}
           <p className="truncate text-body-xs-medium">{asset.name}</p>
         </a>
         <div className="pointer-events-none shrink-0 opacity-0 transition-opacity group-focus-within/asset-item:pointer-events-auto group-focus-within/asset-item:opacity-100 group-hover/asset-item:pointer-events-auto group-hover/asset-item:opacity-100">

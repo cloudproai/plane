@@ -26,8 +26,8 @@ export const useParseEditorContent = (args: TArgs) => {
       const parser = new DOMParser();
       const doc = parser.parseFromString(htmlContent, "text/html");
       const imageMetaData: TCustomComponentsMetaData["file_assets"] = [];
-      // process image components
-      const imageComponents = doc.querySelectorAll("image-component");
+      // process image and video components
+      const imageComponents = doc.querySelectorAll("image-component, video-component");
       imageComponents.forEach((element) => {
         const src = element.getAttribute("src");
         if (src) {
