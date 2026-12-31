@@ -57,7 +57,20 @@ app.conf.beat_schedule = {
         "task": "plane.license.bgtasks.telemetry_metrics.push_instance_metrics",
         "schedule": schedule(run_every=timedelta(minutes=METRICS_PUSH_INTERVAL_MINUTES)),
     },
+    "check-every-hour-linkedin-posts": {
+        "task": "plane.content_review.tasks.sync_all_linkedin",
+        "schedule": crontab(minute=5),  # Every hour
+    },
+    # Once a day for each project, before the hour that its admins chose
+    "check-every-day-zoho-leads": {
+        "task": "plane.content_review.tasks.sync_all_zoho",
+        "schedule": crontab(minute=0),  # Every hour. In Nepal, it is a quarter to the next hour then.
+    },
     # Occurs once every day
+    "check-every-day-to-clean-up-content": {
+        "task": "plane.content_review.tasks.clean_up_content",
+        "schedule": crontab(hour=2, minute=15),  # UTC 02:15
+    },
     "check-every-day-to-delete-hard-delete": {
         "task": "plane.bgtasks.deletion_task.hard_delete",
         "schedule": crontab(hour=0, minute=0),  # UTC 00:00

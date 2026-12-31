@@ -14,15 +14,25 @@ from rest_framework import status
 from rest_framework.response import Response
 
 # Module imports
-from plane.app.permissions import ROLE, allow_permission
+from plane.app.permissions import ROLE, allow_permission, issue_hidden_from_guest, visible_issue_q
 from plane.app.views.base import BaseAPIView
-from plane.db.models import Issue, IssueActivity, IssueAssignee
+from plane.db.models import Issue, IssueActivity, IssueAssignee, ProjectMember
 from plane.utils.host import base_host
 
-from .approvals import get_kept_score
+from .approvals import get_approval, get_kept_score
 from .drafts import collect_drafts
-from .models import ContentReview, ReviewDecision
-from .serializers import ContentReviewSerializer, ContentReviewSettingsSerializer, ContentReviewSubmitSerializer
+from .leaderboard import get_leaderboard, get_posts_to_link
+from .linkedin import finds_posts
+from .models import ContentPost, ContentPostDraft, ContentReview, ReviewDecision
+from .post_drafts import describe_draft
+from .posts import remove_post, save_post
+from .serializers import (
+    ContentPostSerializer,
+    ContentPostSubmitSerializer,
+    ContentReviewSerializer,
+    ContentReviewSettingsSerializer,
+    ContentReviewSubmitSerializer,
+)
 from .services import (
     ReviewError,
     get_review_access,
@@ -31,7 +41,7 @@ from .services import (
     send_for_review,
     submit_review,
 )
-from .states import read_review_settings
+from .states import is_project_admin, read_review_settings
 
 
 class ContentReviewBaseEndpoint(BaseAPIView):
@@ -85,6 +95,13 @@ class ContentReviewSettingsEndpoint(ContentReviewBaseEndpoint):
                 "min_approval_score": settings.min_approval_score,
                 "approval_state_ids": [state.id for state in settings.approval_states],
                 "admins_can_skip_review": settings.admins_can_skip_review,
+                "published": settings.published and settings.published.id,
+                "score_points": settings.score_points,
+                "weekly_limit": settings.weekly_limit,
+                "impression_points": settings.impression_points,
+                "engagement_points": settings.engagement_points,
+                "lead_points": settings.lead_points,
+                "refresh_hour": settings.refresh_hour,
                 "reviewer_ids": access.reviewer_ids,
                 # Whether the person asking may score drafts
                 "can_review": access.can_review,
@@ -114,6 +131,10 @@ class ContentReviewQueueEndpoint(ContentReviewBaseEndpoint):
         issue_ids = [issue["id"] for issue in issues]
 
         links = collect_drafts(issue_ids, project_id, viewer_id=request.user.id)
+        posts = {
+            draft.issue_id: describe_draft(draft)
+            for draft in ContentPostDraft.objects.filter(issue_id__in=issue_ids).exclude(version="")
+        }
         writer_ids = defaultdict(list)
         for assignee in IssueAssignee.objects.filter(issue_id__in=issue_ids).order_by("created_at"):
             writer_ids[assignee.issue_id].append(assignee.assignee_id)
@@ -132,6 +153,8 @@ class ContentReviewQueueEndpoint(ContentReviewBaseEndpoint):
                 {
                     **issue,
                     **links[issue["id"]],
+                    # The LinkedIn post from the editor, exactly as it would be published
+                    "post": posts.get(issue["id"]),
                     "writer_ids": writer_ids[issue["id"]],
                     "past_reviews": ContentReviewSerializer(past_reviews[issue["id"]], many=True).data,
                     # Set when the work was approved before, so that only its changes need a look
@@ -268,3 +291,84 @@ class SendForReviewEndpoint(ContentReviewBaseEndpoint):
             origin=base_host(request=request, is_app=True),
         )
         return Response({"id": issue.id, "state_id": issue.state_id}, status=status.HTTP_200_OK)
+
+
+class ContentPostEndpoint(ContentReviewBaseEndpoint):
+    """The LinkedIn post of a work item. Whoever may move the work item may link it, only admins may remove it."""
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
+    def get(self, request, slug, project_id, pk):
+        if issue_hidden_from_guest(request, slug, project_id, pk):
+            raise ReviewError("not_allowed", "You cannot see this work item", 403)
+        return self._post(slug, project_id, pk)
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER], creator=True, model=Issue)
+    def put(self, request, slug, project_id, pk):
+        serializer = ContentPostSubmitSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        save_post(
+            slug=slug,
+            project_id=project_id,
+            issue_id=pk,
+            is_admin=is_project_admin(request.user, project_id),
+            **serializer.validated_data,
+        )
+        return self._post(slug, project_id, pk)
+
+    @allow_permission([ROLE.ADMIN])
+    def delete(self, request, slug, project_id, pk):
+        remove_post(slug=slug, project_id=project_id, issue_id=pk)
+        return self._post(slug, project_id, pk)
+
+    @staticmethod
+    def _post(slug, project_id, issue_id):
+        issue = Issue.objects.filter(pk=issue_id, project_id=project_id, workspace__slug=slug).first()
+        if issue is None:
+            raise ReviewError("not_found", "Work item not found", 404)
+        post = ContentPost.objects.filter(issue=issue).select_related("review").first()
+        return Response(
+            {
+                "is_approved": get_approval(issue.id) is not None,
+                "finds_posts": finds_posts(project_id),
+                "post": post and ContentPostSerializer(post).data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class ContentLeaderboardEndpoint(ContentReviewBaseEndpoint):
+    """Everyone in the project may see the leaderboard, and where the points came from."""
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
+    def get(self, request, slug, project_id):
+        rows = get_leaderboard(project_id)
+        posts_to_link = get_posts_to_link(project_id)
+
+        # Some guests may only see the work items they created. They still see the points and the public posts.
+        visible_ids = set(
+            Issue.objects.filter(visible_issue_q(request.user), project_id=project_id)
+            .filter(
+                pk__in=[
+                    *(post["issue_id"] for row in rows for post in row["posts"]),
+                    *(item["issue_id"] for item in posts_to_link),
+                ]
+            )
+            .values_list("pk", flat=True)
+        )
+        is_guest = not ProjectMember.objects.filter(
+            project_id=project_id, member=request.user, is_active=True, role__gt=ROLE.GUEST.value
+        ).exists()
+        for row in rows:
+            for post in row["posts"]:
+                if post["issue_id"] not in visible_ids:
+                    post["issue_id"] = post["issue_name"] = post["issue_sequence_id"] = None
+            for lead in row["leads"] if is_guest else []:
+                # Guests can be from outside the company, and the names of its leads are not public
+                lead["company"] = ""
+        return Response(
+            {
+                "rows": rows,
+                "posts_to_link": [item for item in posts_to_link if item["issue_id"] in visible_ids],
+            },
+            status=status.HTTP_200_OK,
+        )

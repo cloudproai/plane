@@ -33,7 +33,7 @@ type Props = {
   onChange: (value: TReviewFormValue) => void;
   /** Called when the work item has left the queue: reviewed here, or by someone else in the meantime. */
   onDone: () => void;
-  /** Loads the queue again. */
+  /** Called when what the reviewer sees is out of date. */
   onRefresh: () => void;
   projectId: string;
   value: TReviewFormValue;
@@ -74,6 +74,7 @@ export const ReviewForm = observer(function ReviewForm(props: Props) {
         score,
         decision,
         feedback,
+        post_version: item.post?.version ?? "",
       });
       setToast({
         type: "success",
@@ -86,16 +87,18 @@ export const ReviewForm = observer(function ReviewForm(props: Props) {
       const hasLeftQueue = code === "not_in_review" || code === "not_found";
       const isNoReviewer = code === "not_a_reviewer";
       const isScoreTooLow = code === "score_too_low";
+      const isPostChanged = code === "post_changed";
       // someone gave it a new score in the meantime, so there is none to keep
       const isScoreNeeded = code === "needs_score";
       let message = "content_review.toast.error";
       if (hasLeftQueue) message = "content_review.toast.not_in_review";
       if (isNoReviewer) message = "content_review.toast.not_a_reviewer";
       if (isScoreTooLow) message = "content_review.toast.score_too_low";
+      if (isPostChanged) message = "content_review.toast.post_changed";
       if (isScoreNeeded) message = "content_review.needs_score";
       setToast({ type: "error", title: t("common.error.label"), message: t(message) });
       if (hasLeftQueue) onDone();
-      if (isScoreNeeded) onRefresh();
+      if (isPostChanged || isScoreNeeded) onRefresh();
       // an admin changed the settings in the meantime
       if (isNoReviewer || isScoreTooLow) refreshSettings();
     } finally {

@@ -4,7 +4,25 @@
 
 from django.urls import path
 
+from .post_views import (
+    ConnectionsEndpoint,
+    ContentLeadEndpoint,
+    LinkedInCallbackEndpoint,
+    LinkedInAccountEndpoint,
+    LinkedInAccountsEndpoint,
+    LinkedInSignInEndpoint,
+    LinkedInSyncEndpoint,
+    PostChoicesEndpoint,
+    PostDraftEndpoint,
+    PostFileEndpoint,
+    PostFilesEndpoint,
+    PostLinkEndpoint,
+    PublishEndpoint,
+    ZohoConnectionEndpoint,
+)
 from .views import (
+    ContentLeaderboardEndpoint,
+    ContentPostEndpoint,
     ContentReviewHistoryEndpoint,
     ContentReviewQueueEndpoint,
     ContentReviewSettingsEndpoint,
@@ -14,6 +32,77 @@ from .views import (
 )
 
 urlpatterns = [
+    # LinkedIn only sends people to this one address, so the project is in the signed state instead
+    path(
+        "content-reviews/linkedin/callback/",
+        LinkedInCallbackEndpoint.as_view(),
+        name="content-review-linkedin-callback",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/content-reviews/connections/",
+        ConnectionsEndpoint.as_view(),
+        name="content-review-connections",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/content-reviews/connections/sync/",
+        LinkedInSyncEndpoint.as_view(),
+        name="content-review-connections-sync",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/content-reviews/linkedin/",
+        LinkedInAccountsEndpoint.as_view(),
+        name="content-review-linkedin",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/content-reviews/linkedin/<uuid:connection_id>/",
+        LinkedInAccountEndpoint.as_view(),
+        name="content-review-linkedin-account",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/content-reviews/linkedin/<uuid:connection_id>/sign-in/",
+        LinkedInSignInEndpoint.as_view(),
+        name="content-review-linkedin-sign-in",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/content-reviews/zoho/",
+        ZohoConnectionEndpoint.as_view(),
+        name="content-review-zoho",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/content-reviews/leads/<uuid:lead_id>/",
+        ContentLeadEndpoint.as_view(),
+        name="content-review-lead",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:pk>/post-draft/",
+        PostDraftEndpoint.as_view(),
+        name="content-post-draft",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:pk>/post-draft/link/",
+        PostLinkEndpoint.as_view(),
+        name="content-post-draft-link",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:pk>/post-draft/files/",
+        PostFilesEndpoint.as_view(),
+        name="content-post-draft-files",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:pk>/post-draft/files/<uuid:asset_id>/",
+        PostFileEndpoint.as_view(),
+        name="content-post-draft-file",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:pk>/post-draft/publication/",
+        PublishEndpoint.as_view(),
+        name="content-post-publication",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:pk>/content-post/choices/",
+        PostChoicesEndpoint.as_view(),
+        name="content-post-choices",
+    ),
     path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/content-reviews/",
         ContentReviewHistoryEndpoint.as_view(),
@@ -33,6 +122,16 @@ urlpatterns = [
         "workspaces/<str:slug>/projects/<uuid:project_id>/content-reviews/summary/",
         ContentReviewSummaryEndpoint.as_view(),
         name="content-review-summary",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/content-reviews/leaderboard/",
+        ContentLeaderboardEndpoint.as_view(),
+        name="content-review-leaderboard",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:pk>/content-post/",
+        ContentPostEndpoint.as_view(),
+        name="content-post",
     ),
     path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:pk>/content-review/",

@@ -19,6 +19,7 @@ import type { TReviewQueueItem } from "@/services/content-review.service";
 // local imports
 import { ReviewDraftViewer } from "./draft-viewer";
 import { PastReview, ReviewStep } from "./past-review";
+import { PostPreview } from "./post-preview";
 import type { TReviewFormValue } from "./review-form";
 import { ReviewForm } from "./review-form";
 import { ReviewPerson } from "./review-person";
@@ -100,6 +101,13 @@ export const ReviewDetail = observer(function ReviewDetail(props: Props) {
             </div>
           )}
 
+          {item.post && (
+            <div className="space-y-2">
+              <h2 className="text-body-xs-medium text-secondary">{t("content_review.box.title")}</h2>
+              <PostPreview issueId={item.id} post={item.post} projectId={projectId} workspaceSlug={workspaceSlug} />
+            </div>
+          )}
+
           {item.external_links.length > 0 && (
             <div className="space-y-2">
               <h2 className="text-body-xs-medium text-secondary">{t("content_review.other_links")}</h2>
@@ -127,9 +135,8 @@ export const ReviewDetail = observer(function ReviewDetail(props: Props) {
           {draft ? (
             <ReviewDraftViewer key={draft.page_id} draft={draft} projectId={projectId} workspaceSlug={workspaceSlug} />
           ) : (
-            item.external_links.length === 0 && (
-              <Banner placement="inline" variant="warning" title={t("content_review.draft.none")} />
-            )
+            item.external_links.length === 0 &&
+            !item.post && <Banner placement="inline" variant="warning" title={t("content_review.draft.none")} />
           )}
         </div>
       </div>

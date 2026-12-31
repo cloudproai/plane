@@ -17,6 +17,8 @@ from bs4 import BeautifulSoup
 # Module imports
 from plane.db.models import Issue, IssueComment, IssueLink, Page, ProjectPage
 
+from .models import ContentPost
+
 _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 # Only the path is matched, so a link keeps working when the instance moves to another domain
 _PAGE_URL = re.compile(rf"/projects/(?P<project_id>{_UUID})/pages/(?P<page_id>{_UUID})", re.IGNORECASE)
@@ -46,13 +48,15 @@ class _Links:
         self.project_id = project_id
         self.pages = {}
         self.external = {}
+        # The links of the work item's own LinkedIn posts
+        self.ignored = set()
 
     def add_url(self, url, title=""):
         url, title = (url or "").strip(), (title or "").strip()
         page_ids = _page_ids(url, self.project_id)
         for page_id in page_ids:
             self.pages[page_id] = self.pages.get(page_id) or title
-        if not page_ids and _is_web_url(url):
+        if not page_ids and _is_web_url(url) and url not in self.ignored:
             self.external[url] = self.external.get(url) or title
 
     def add_html(self, html):
@@ -76,6 +80,10 @@ def collect_drafts(issue_ids, project_id, viewer_id=None):
     other page only its `private` or `unavailable` status is returned, never its name.
     """
     links = {issue_id: _Links(project_id) for issue_id in issue_ids}
+
+    # What was published is not a draft. Plane writes the link to it in a comment.
+    for issue_id, url in ContentPost.all_objects.filter(issue_id__in=links).values_list("issue_id", "link"):
+        links[issue_id].ignored.add(url)
 
     for link in (
         IssueLink.objects.filter(issue_id__in=links, project_id=project_id)

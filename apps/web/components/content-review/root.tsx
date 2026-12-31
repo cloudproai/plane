@@ -15,13 +15,15 @@ import { useTranslation } from "@plane/i18n";
 // hooks
 import { useProjectState } from "@/hooks/store/use-project-state";
 // local imports
+import { Leaderboard } from "./leaderboard";
 import type { TReviewFormValue } from "./review-form";
 import { ReviewHistory } from "./review-history";
 import { ReviewQueue } from "./review-queue";
 import { ReviewSettings } from "./review-settings";
 import { useReviewSettings } from "./use-review-settings";
 
-type TReviewTab = "queue" | "history" | "settings";
+const REVIEW_TABS = ["queue", "history", "leaderboard", "settings"] as const;
+type TReviewTab = (typeof REVIEW_TABS)[number];
 
 type Props = {
   projectId: string;
@@ -34,8 +36,8 @@ export const ContentReviewRoot = observer(function ContentReviewRoot(props: Prop
   const searchParams = useSearchParams();
   // states
   const [selectedTab, setSelectedTab] = useState<TReviewTab>(
-    // the project's state settings link straight to the review settings
-    searchParams.get("tab") === "settings" ? "settings" : "queue"
+    // other pages can link straight to a tab, as the project's state settings do
+    REVIEW_TABS.find((tab) => tab === searchParams.get("tab")) ?? "queue"
   );
   const [forms, setForms] = useState<Record<string, TReviewFormValue>>({});
   // hooks
@@ -43,7 +45,11 @@ export const ContentReviewRoot = observer(function ContentReviewRoot(props: Prop
   const { getProjectStates } = useProjectState();
   const { settings, states, isAdmin, error } = useReviewSettings(workspaceSlug, projectId);
   // derived values
-  const activeTab = selectedTab === "settings" && !isAdmin ? "queue" : selectedTab;
+  const canViewReviews = isAdmin || !!settings?.can_review;
+  let activeTab = selectedTab;
+  // everyone in the project may see the leaderboard, but not the reviews
+  if (!canViewReviews) activeTab = "leaderboard";
+  else if (selectedTab === "settings" && !isAdmin) activeTab = "queue";
 
   if (!settings || !getProjectStates(projectId)) {
     if (error)
@@ -61,8 +67,9 @@ export const ContentReviewRoot = observer(function ContentReviewRoot(props: Prop
       <div className="shrink-0 border-b border-subtle px-page-x pt-2">
         <Tabs variant="underline" value={activeTab} onValueChange={(tab: TReviewTab) => setSelectedTab(tab)}>
           <TabsList>
-            <Tab value="queue" label={t("content_review.queue")} />
-            <Tab value="history" label={t("content_review.history.title")} />
+            {canViewReviews && <Tab value="queue" label={t("content_review.queue")} />}
+            {canViewReviews && <Tab value="history" label={t("content_review.history.title")} />}
+            <Tab value="leaderboard" label={t("content_review.leaderboard.title")} />
             {isAdmin && <Tab value="settings" label={t("content_review.settings.title")} />}
           </TabsList>
         </Tabs>
@@ -91,7 +98,20 @@ export const ContentReviewRoot = observer(function ContentReviewRoot(props: Prop
             />
           ))}
         {activeTab === "history" && <ReviewHistory projectId={projectId} workspaceSlug={workspaceSlug} />}
-        {activeTab === "settings" && <ReviewSettings projectId={projectId} workspaceSlug={workspaceSlug} />}
+        {activeTab === "leaderboard" && (
+          <Leaderboard
+            onOpenSettings={isAdmin ? () => setSelectedTab("settings") : undefined}
+            projectId={projectId}
+            workspaceSlug={workspaceSlug}
+          />
+        )}
+        {activeTab === "settings" && (
+          <ReviewSettings
+            linkedInResult={searchParams.get("linkedin")}
+            projectId={projectId}
+            workspaceSlug={workspaceSlug}
+          />
+        )}
       </div>
     </div>
   );

@@ -625,6 +625,17 @@ ATTACHMENT_MIME_TYPES = [
 # type on the response). Everything else, including SVG and HTML, downloads.
 INLINE_SAFE_MIME_TYPES: frozenset[str] = frozenset(["image/jpeg", "image/jpg", "image/png", "image/gif", "image/webp"])
 
+# LinkedIn and Zoho, for the content reviews and their leaderboard. The addresses can point to a stand-in server, so
+# that the connections can be tried without the real services.
+LINKEDIN_API_URL = os.environ.get("LINKEDIN_API_URL", "https://api.linkedin.com")
+LINKEDIN_AUTH_URL = os.environ.get("LINKEDIN_AUTH_URL", "https://www.linkedin.com")
+# LinkedIn supports every version of its API for at least a year
+LINKEDIN_API_VERSION = os.environ.get("LINKEDIN_API_VERSION", "202611")
+# LinkedIn's development tier allows 100 calls per person and day. A few are left for other uses.
+LINKEDIN_DAILY_CALLS = int(os.environ.get("LINKEDIN_DAILY_CALLS", 95))
+# Empty: the servers of the company's own Zoho region
+ZOHO_ACCOUNTS_URL = os.environ.get("ZOHO_ACCOUNTS_URL", "")
+
 # Seed directory path
 SEED_DIR = os.path.join(BASE_DIR, "seeds")
 

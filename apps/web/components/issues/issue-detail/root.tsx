@@ -16,6 +16,7 @@ import { EIssuesStoreType } from "@plane/types";
 import emptyIssue from "@/app/assets/empty-state/issue.svg?url";
 // components
 import { EmptyState } from "@/components/common/empty-state";
+import { isChangedAfterApproval } from "@/components/content-review/use-approval-guard";
 // hooks
 import { useAppTheme } from "@/hooks/store/use-app-theme";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
@@ -60,7 +61,7 @@ export type TIssueDetailRoot = {
 
 export const IssueDetailRoot = observer(function IssueDetailRoot(props: TIssueDetailRoot) {
   const { t } = useTranslation();
-  const { workspaceSlug, projectId, issueId, is_archived = false } = props;
+  const { is_archived = false } = props;
   // router
   const router = useAppRouter();
   // hooks
@@ -99,7 +100,9 @@ export const IssueDetailRoot = observer(function IssueDetailRoot(props: TIssueDe
           setToast({
             title: t("common.error.label"),
             type: "error",
-            message: t("entity.update.failed", { entity: t("issue.label") }),
+            message: isChangedAfterApproval(error)
+              ? t("content_review.needs_approval.changed")
+              : t("entity.update.failed", { entity: t("issue.label") }),
           });
         }
       },
@@ -216,6 +219,7 @@ export const IssueDetailRoot = observer(function IssueDetailRoot(props: TIssueDe
   );
 
   // issue details
+  const { workspaceSlug, projectId, issueId } = props;
   const issue = getIssueById(issueId);
   // checking if issue is editable, based on user role
   const isEditable = allowPermissions(

@@ -35,6 +35,9 @@ export const useSettingsRequest = (
     config
   );
 
+/** A full hour as people read it, such as 9:00 AM. */
+export const formatHour = (hour: number): string => `${hour % 12 || 12}:00 ${hour < 12 ? "AM" : "PM"}`;
+
 /**
  * Which states the project's reviews use, and who reviews. The API works the states out: the ones an admin
  * chose, or else the ones with the default names. `states` is `undefined` while a review step has no state,
@@ -56,15 +59,22 @@ export const useReviewSettings = (workspaceSlug: string, projectId: string) => {
 };
 
 /**
- * Whether the project menu shows the review page: for admins and reviewers, once the project uses reviews. It
- * stays when a chosen state was deleted, because the page is where an admin finds out and picks another one.
+ * Whether the project menu shows the review page, once the project uses reviews. Admins and reviewers keep it
+ * when a chosen state was deleted, because the page is where an admin finds out and picks another one. The others
+ * only have the leaderboard there.
  */
 export const useHasReviewPage = (workspaceSlug: string, projectId: string): boolean => {
   const { allowPermissions } = useUserPermissions();
   const isAdmin = allowPermissions([EUserPermissions.ADMIN], EUserPermissionsLevel.PROJECT, workspaceSlug, projectId);
-  const isMember = allowPermissions([EUserPermissions.MEMBER], EUserPermissionsLevel.PROJECT, workspaceSlug, projectId);
-  const { data: settings } = useSettingsRequest(workspaceSlug, isAdmin || isMember ? projectId : undefined);
+  const isInProject = allowPermissions(
+    [EUserPermissions.ADMIN, EUserPermissions.MEMBER, EUserPermissions.GUEST],
+    EUserPermissionsLevel.PROJECT,
+    workspaceSlug,
+    projectId
+  );
+  const { data: settings } = useSettingsRequest(workspaceSlug, isInProject ? projectId : undefined);
 
-  if (!settings || !(isAdmin || settings.can_review)) return false;
+  if (!settings) return false;
+  if (!isAdmin && !settings.can_review && !settings.published) return false;
   return settings.is_saved || !!(settings.in_review && settings.ready_to_publish && settings.changes_requested);
 };

@@ -224,6 +224,9 @@ class TestSubmitReview:
         issue = make_issue(project)
         body = {"score": 5, "decision": "approved"}
 
+        response = session_client.post(submit_url(project, issue), body, format="json")
+        assert (response.status_code, response.data["code"]) == (400, "score_too_low")
+        body["score"] = 6
         assert session_client.post(submit_url(project, issue), body, format="json").status_code == 201
         assert state_name(issue) == "Ready to Publish"
 
@@ -242,7 +245,7 @@ class TestSubmitReview:
     def test_nothing_is_saved_when_a_step_fails(self, session_client, project):
         issue = make_issue(project)
 
-        with patch("plane.content_review.services._move_issue", side_effect=RuntimeError("boom")):
+        with patch("plane.content_review.services.move_issue", side_effect=RuntimeError("boom")):
             response = session_client.post(submit_url(project, issue), APPROVE, format="json")
 
         assert response.status_code == 500
@@ -482,15 +485,21 @@ class TestReviewSettings:
             "is_saved": False,
             "reviewer_ids": [],
             "can_review": True,
-            "min_approval_score": 5,
+            "min_approval_score": 6,
             "admins_can_skip_review": True,
+            "score_points": [0, 0, 0, 0, 0, 10, 15, 15, 20, 20],
+            "weekly_limit": 5,
+            "impression_points": [0, 5, 10, 20, 35, 50],
+            "engagement_points": [0, 5, 10, 15],
+            "lead_points": [10, 50],
+            "refresh_hour": 9,
         }
         settings = read_settings(session_client, project)
         assert [str(state_id) for state_id in settings.pop("approval_state_ids")] == [
             defaults["ready_to_publish"],
             str(published.id),
         ]
-        assert settings == {**defaults, **nobody_chosen}
+        assert settings == {**defaults, "published": str(published.id), **nobody_chosen}
 
         plain = make_project(workspace, create_user, "PL", {"Writing": "started", "In Review": "started"})
         in_review = str(State.objects.get(project=plain, name="In Review").id)
@@ -499,6 +508,7 @@ class TestReviewSettings:
             "ready_to_publish": None,
             "changes_requested": None,
             "approval_state_ids": [],
+            "published": None,
             **nobody_chosen,
         }
 

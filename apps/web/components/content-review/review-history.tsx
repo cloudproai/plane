@@ -29,7 +29,8 @@ import { ReviewPerson } from "./review-person";
 
 const contentReviewService = new ContentReviewService();
 
-const formatAverage = (value: number | null) => (value === null ? "–" : (Math.round(value * 10) / 10).toString());
+export const formatAverage = (value: number | null) =>
+  value === null ? "–" : (Math.round(value * 10) / 10).toString();
 
 type TReviewTableProps = {
   columns: string[];

@@ -20,10 +20,17 @@ from plane.bgtasks.webhook_task import model_activity
 from plane.db.models import Issue, IssueAssignee, IssueComment, ProjectMember, State
 from plane.db.models.state import StateGroup
 
-from .approvals import get_kept_score
+from .approvals import get_approval, get_draft, get_kept_score, get_problem, is_changed_since
 from .drafts import AVAILABLE, PRIVATE, collect_drafts
-from .models import MAX_SCORE, ContentReview, ContentReviewSettings, ReviewDecision
-from .states import DEFAULT_STATE_NAMES, default_approval_states, is_project_admin, read_review_settings
+from .linkedin_points import last_refresh
+from .models import MAX_SCORE, ContentPost, ContentReview, ContentReviewSettings, ReviewDecision
+from .states import (
+    DEFAULT_STATE_NAMES,
+    default_approval_states,
+    default_published_state,
+    is_project_admin,
+    read_review_settings,
+)
 
 OPEN_GROUPS = (StateGroup.BACKLOG.value, StateGroup.UNSTARTED.value, StateGroup.STARTED.value)
 # Work that waits for a review or needs changes is not finished yet. Approved work may be.
@@ -112,20 +119,48 @@ def save_review_settings(*, slug, project_id, actor, values):
         if state_id not in states or state_id in (step_ids["in_review"], step_ids["changes_requested"]):
             raise ReviewError("invalid_state", "Approval cannot be required for this state", 400)
 
+    if "published" in values:
+        published = states.get(values["published"])
+        # Work that waits for a review or needs changes is not published, and neither is cancelled work
+        if (
+            published is None
+            or published.group not in ALLOWED_GROUPS["ready_to_publish"]
+            or published.id in (step_ids["in_review"], step_ids["changes_requested"])
+        ):
+            raise ReviewError("invalid_state", "This state cannot be used for published", 400)
+
     if reviewer_ids:
         found = _possible_reviewers(project_id).filter(member_id__in=reviewer_ids).values("member_id").distinct()
         if found.count() < len(set(reviewer_ids)):
             raise ReviewError("invalid_reviewer", "Reviewers must be members or admins of this project", 400)
 
-    fields = {name: values[name] for name in ("min_approval_score", "admins_can_skip_review") if name in values}
+    optional = (
+        "min_approval_score",
+        "admins_can_skip_review",
+        "score_points",
+        "weekly_limit",
+        "impression_points",
+        "engagement_points",
+        "lead_points",
+        "refresh_hour",
+    )
+    fields = {name: values[name] for name in optional if name in values}
+    current = read_review_settings(project_id)
+    if values.get("refresh_hour", current.refresh_hour) != current.refresh_hour:
+        fields["refreshed_before_change"] = last_refresh(current)
+    if "published" in values:
+        fields["published_state_id"] = values["published"]
+    default_published = default_published_state(all_states)
+    defaults = {
+        **{f"{step}_state_id": state_id for step, state_id in step_ids.items()},
+        **fields,
+        "updated_by": actor,
+    }
     with transaction.atomic():
         saved, is_new = ContentReviewSettings.objects.update_or_create(
             project_id=project_id,
-            defaults={
-                **{f"{step}_state_id": state_id for step, state_id in step_ids.items()},
-                **fields,
-                "updated_by": actor,
-            },
+            defaults=defaults,
+            create_defaults={"published_state_id": default_published and default_published.id, **defaults},
         )
         if reviewer_ids is not None:
             saved.reviewers.set(reviewer_ids)
@@ -135,7 +170,7 @@ def save_review_settings(*, slug, project_id, actor, values):
             saved.approval_states.set(default_approval_states(all_states, states[step_ids["ready_to_publish"]]))
 
 
-def _lock_issue(slug, project_id, issue_id):
+def lock_issue(slug, project_id, issue_id):
     """Lock the work item, so that a second request waits and then sees the state the first one saved."""
     issue = (
         Issue.objects.select_for_update(of=("self",))
@@ -153,7 +188,7 @@ def _lock_issue(slug, project_id, issue_id):
     return issue
 
 
-def _move_issue(issue, state, actor, slug, origin):
+def move_issue(issue, state, actor, slug, origin):
     """Change the work item's state, then record it the way Plane records any other state change."""
     current_instance = json.dumps({"id": issue.id, "state_id": issue.state_id}, cls=DjangoJSONEncoder)
     requested_data = {"state_id": str(state.id)}
@@ -198,7 +233,7 @@ def _comment_html(score, decision, feedback, is_check):
     return f"<p><strong>{title}</strong></p>{paragraphs}"
 
 
-def _add_comment(issue, actor, comment_html, slug, origin):
+def add_comment(issue, actor, comment_html, slug, origin):
     comment = IssueComment.objects.create(
         project_id=issue.project_id,
         workspace_id=issue.workspace_id,
@@ -233,10 +268,18 @@ def _add_comment(issue, actor, comment_html, slug, origin):
     return comment
 
 
-def submit_review(*, slug, project_id, issue_id, reviewer, score, decision, feedback, origin=None):
+def add_link_comment(issue, actor, link, slug, origin):
+    """Say where the work item was published."""
+    link = escape(link)
+    html = f'<p>Published on LinkedIn: <a href="{link}" target="_blank" rel="noopener noreferrer">{link}</a></p>'
+    return add_comment(issue, actor, html, slug, origin)
+
+
+def submit_review(*, slug, project_id, issue_id, reviewer, score, decision, feedback, post_version=None, origin=None):
     """
-    Save the review, its comment and the new state together, or none of them. Without a `score`, the reviewer only
-    checked the changes in work that was approved before, and its score stays.
+    Save the review, its comment and the new state together, or none of them. `post_version` is the version of the
+    LinkedIn post that the reviewer saw, so that nobody approves a post that changed while they were reading it.
+    Without a `score`, the reviewer only checked the changes in work that was approved before, and its score stays.
     """
     states = get_review_states(project_id)
     min_score = read_review_settings(project_id).min_approval_score
@@ -246,16 +289,20 @@ def submit_review(*, slug, project_id, issue_id, reviewer, score, decision, feed
     next_state = states.ready_to_publish if decision == ReviewDecision.APPROVED else states.changes_requested
 
     with transaction.atomic():
-        issue = _lock_issue(slug, project_id, issue_id)
+        issue = lock_issue(slug, project_id, issue_id)
         if issue.state_id != states.in_review.id:
             raise ReviewError("not_in_review", "This work item is no longer in review", 409)
+        draft = get_draft(issue.id)
+        current_version = draft.version if draft else ""
+        if current_version != (post_version or ""):
+            raise ReviewError("post_changed", "The LinkedIn post changed while you were reviewing it", 409)
         if is_check:
             score = get_kept_score(ContentReview.objects.filter(issue=issue).order_by("-created_at"))
             if score is None:
                 raise ReviewError("needs_score", "This work was not approved before, so it needs a score", 400)
 
         drafts = collect_drafts([issue.id], project_id, viewer_id=reviewer.id)[issue.id]["drafts"]
-        comment = _add_comment(issue, reviewer, _comment_html(score, decision, feedback, is_check), slug, origin)
+        comment = add_comment(issue, reviewer, _comment_html(score, decision, feedback, is_check), slug, origin)
         review = ContentReview.objects.create(
             project_id=issue.project_id,
             workspace_id=issue.workspace_id,
@@ -266,10 +313,11 @@ def submit_review(*, slug, project_id, issue_id, reviewer, score, decision, feed
             is_check=is_check,
             decision=decision,
             feedback=feedback,
+            post_version=current_version,
         )
         review.writers.set(IssueAssignee.objects.filter(issue=issue).values_list("assignee_id", flat=True))
         review.pages.set([draft["page_id"] for draft in drafts if draft["status"] == AVAILABLE])
-        _move_issue(issue, next_state, reviewer, slug, origin)
+        move_issue(issue, next_state, reviewer, slug, origin)
 
     return review
 
@@ -279,23 +327,33 @@ def send_for_review(*, slug, project_id, issue_id, actor, origin=None):
     states = get_review_states(project_id)
 
     with transaction.atomic():
-        issue = _lock_issue(slug, project_id, issue_id)
+        issue = lock_issue(slug, project_id, issue_id)
         if issue.state_id == states.in_review.id:
             raise ReviewError("already_in_review", "This work item is already in review", 409)
-        is_closed = issue.state and issue.state.group in (StateGroup.COMPLETED.value, StateGroup.CANCELLED.value)
-        # Work sent back for changes can always return, whatever group its state is in
-        was_sent_back = issue.state_id == states.changes_requested.id
-        if issue.state_id == states.ready_to_publish.id or (is_closed and not was_sent_back):
+        group = issue.state and issue.state.group
+        is_closed = group in (StateGroup.COMPLETED.value, StateGroup.CANCELLED.value)
+        # Work sent back for changes can always return, whatever group its state is in. So can approved work whose
+        # LinkedIn post changed since, as long as it is not on LinkedIn.
+        draft = get_draft(issue.id)
+        can_return = issue.state_id == states.changes_requested.id or (
+            group != StateGroup.CANCELLED.value
+            and is_changed_since(draft, get_approval(issue.id))
+            and not ContentPost.objects.filter(issue=issue).exists()
+        )
+        if (issue.state_id == states.ready_to_publish.id or is_closed) and not can_return:
             raise ReviewError("already_finished", "This work item is already approved or closed", 409)
 
         # No viewer: a private draft does not count even for its owner, because reviewers cannot open it
         links = collect_drafts([issue.id], project_id)[issue.id]
         statuses = {draft["status"] for draft in links["drafts"]}
-        if AVAILABLE not in statuses and not links["external_links"]:
+        has_post = bool(draft and draft.version)
+        if not has_post and AVAILABLE not in statuses and not links["external_links"]:
             if PRIVATE in statuses:
                 raise ReviewError("draft_private", "The linked draft is private, so reviewers cannot open it", 400)
-            raise ReviewError("no_draft", "Link a draft to this work item first", 400)
+            raise ReviewError("no_draft", "Write the LinkedIn post or link a draft first", 400)
+        if has_post and get_problem(draft):
+            raise ReviewError(get_problem(draft), "The LinkedIn post is not complete yet", 400)
 
-        _move_issue(issue, states.in_review, actor, slug, origin)
+        move_issue(issue, states.in_review, actor, slug, origin)
 
     return issue
