@@ -15,6 +15,8 @@ import { useTranslation } from "@plane/i18n";
 import type { TNameDescriptionLoader } from "@plane/types";
 import { EFileAssetType, EIssueServiceType } from "@plane/types";
 // components
+import { LinkedInPost } from "@/components/content-review/linkedin-post";
+import { PostBox } from "@/components/content-review/post-box";
 import { SendForReviewButton } from "@/components/content-review/send-for-review-button";
 import { DescriptionVersionsRoot } from "@/components/core/description-versions";
 import { DescriptionInput } from "@/components/editor/rich-text/description-input";
@@ -153,6 +155,21 @@ export const IssueMainContent = observer(function IssueMainContent(props: Props)
           projectId={projectId}
           issueId={issueId}
           issueOperations={issueOperations}
+          disabled={isArchived || !isEditable}
+        />
+        <PostBox
+          key={`draft-${issueId}`}
+          workspaceSlug={workspaceSlug}
+          projectId={projectId}
+          issueId={issueId}
+          issueOperations={issueOperations}
+          disabled={isArchived || !isEditable}
+        />
+        <LinkedInPost
+          key={issueId}
+          workspaceSlug={workspaceSlug}
+          projectId={projectId}
+          issueId={issueId}
           disabled={isArchived || !isEditable}
         />
 

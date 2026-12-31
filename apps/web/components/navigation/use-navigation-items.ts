@@ -100,8 +100,7 @@ export const useNavigationItems = ({
         name: "Review",
         href: `/${workspaceSlug}/projects/${projectId}/review`,
         icon: CheckDoneOutline,
-        // members only see it when they are reviewers
-        access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
+        access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER, EUserPermissions.GUEST],
         shouldRender: hasReviews,
         sortOrder: 5.5,
       },

@@ -20,9 +20,13 @@ import { useProjectState } from "@/hooks/store/use-project-state";
 // services
 import { ContentReviewService } from "@/services/content-review.service";
 // local imports
+import { usePostDraft } from "./use-post-draft";
 import { useReviewSettings } from "./use-review-settings";
 
 const contentReviewService = new ContentReviewService();
+
+// what the writer has to do first
+const DRAFT_PROBLEMS = ["no_draft", "draft_private", "text_missing", "files_missing", "link_missing"] as const;
 
 type Props = {
   disabled: boolean;
@@ -46,11 +50,16 @@ export const SendForReviewButton = observer(function SendForReviewButton(props: 
   const { states: reviewStates } = useReviewSettings(workspaceSlug, projectId);
   // derived values
   const state = getStateById(getIssueById(issueId)?.state_id);
+  const { data: post } = usePostDraft(workspaceSlug, projectId, issueId, reviewStates && state?.id);
 
-  if (disabled || !reviewStates || !state) return null;
-  if (state.id === reviewStates.inReview.id || state.id === reviewStates.readyToPublish.id) return null;
-  const isPlannedOrStarted = state.group === "unstarted" || state.group === "started";
-  if (!isPlannedOrStarted && state.id !== reviewStates.changesRequested.id) return null;
+  if (disabled || !reviewStates || !state || state.id === reviewStates.inReview.id) return null;
+  // an approval is only for the post that the reviewer saw
+  const needsNewReview = !!post?.is_changed_since_approval && !post.lock && state.group !== "cancelled";
+  if (!needsNewReview) {
+    if (state.id === reviewStates.readyToPublish.id) return null;
+    const isPlannedOrStarted = state.group === "unstarted" || state.group === "started";
+    if (!isPlannedOrStarted && state.id !== reviewStates.changesRequested.id) return null;
+  }
 
   const handleSend = async () => {
     setIsSending(true);
@@ -61,14 +70,14 @@ export const SendForReviewButton = observer(function SendForReviewButton(props: 
       setToast({ type: "success", title: t("common.success"), message: t("content_review.send.success") });
     } catch (error) {
       const code = (error as { code?: string } | undefined)?.code;
-      const isDraftProblem = code === "no_draft" || code === "draft_private";
+      const draftProblem = DRAFT_PROBLEMS.find((known) => known === code);
       setToast({
         type: "error",
         title: t("common.error.label"),
-        message: t(isDraftProblem ? `content_review.send.${code}` : "content_review.send.error"),
+        message: t(draftProblem ? `content_review.send.${draftProblem}` : "content_review.send.error"),
       });
       // someone else may have moved it in the meantime
-      if (!isDraftProblem) await issueOperations.fetch(workspaceSlug, projectId, issueId);
+      if (!draftProblem) await issueOperations.fetch(workspaceSlug, projectId, issueId);
     } finally {
       setIsSending(false);
     }
@@ -81,7 +90,7 @@ export const SendForReviewButton = observer(function SendForReviewButton(props: 
         size="sm"
         stretch="auto"
         icon={<Icon icon={SendOutline} />}
-        label={t("content_review.send.button")}
+        label={t(needsNewReview ? "content_review.send.changes_button" : "content_review.send.button")}
         onClick={handleSend}
         loading={isSending}
       />

@@ -24,6 +24,10 @@ const FETCH_ONCE = {
   revalidateOnReconnect: false,
 };
 
+/** Whether the API refused to move approved work, because its LinkedIn post changed after the approval. */
+export const isChangedAfterApproval = (error: unknown): boolean =>
+  [(error as { code?: string | string[] } | undefined)?.code].flat().includes("changed_after_approval");
+
 /**
  * In the review settings, a project admin chooses the states that only approved work can move to. Returns a
  * function that says whether the current user may not choose a state, and tells them why. The API enforces the

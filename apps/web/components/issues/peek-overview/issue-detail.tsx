@@ -12,6 +12,8 @@ import type { EditorRefApi } from "@plane/editor";
 import { EFileAssetType } from "@plane/types";
 import type { TNameDescriptionLoader } from "@plane/types";
 // components
+import { LinkedInPost } from "@/components/content-review/linkedin-post";
+import { PostBox } from "@/components/content-review/post-box";
 import { SendForReviewButton } from "@/components/content-review/send-for-review-button";
 import { DescriptionVersionsRoot } from "@/components/core/description-versions";
 import { DescriptionInput } from "@/components/editor/rich-text/description-input";
@@ -129,6 +131,21 @@ export const PeekOverviewIssueDetails = observer(function PeekOverviewIssueDetai
         projectId={issue.project_id}
         issueId={issueId}
         issueOperations={issueOperations}
+        disabled={disabled || isArchived}
+      />
+      <PostBox
+        key={`draft-${issueId}`}
+        workspaceSlug={workspaceSlug}
+        projectId={issue.project_id}
+        issueId={issueId}
+        issueOperations={issueOperations}
+        disabled={disabled || isArchived}
+      />
+      <LinkedInPost
+        key={issueId}
+        workspaceSlug={workspaceSlug}
+        projectId={issue.project_id}
+        issueId={issueId}
         disabled={disabled || isArchived}
       />
 
